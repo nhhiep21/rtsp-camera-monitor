@@ -1,8 +1,8 @@
 """Database schema.
 
 - cameras:       desired configuration, written by the API
-- camera_status: last observed stream state, written by the stream supervisor (day 2)
-- camera_events: append-only log; CRUD audit now, stream incidents and reconnects later
+- camera_status: last observed stream state, written by the stream supervisor
+- camera_events: append-only log: camera changes (audit), stream state changes, incidents
 """
 
 from datetime import datetime

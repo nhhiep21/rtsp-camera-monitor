@@ -1,4 +1,4 @@
-# Sample videos are company-provided material: never commit them.
+# Sample videos are company-provided material, not part of the source code.
 /videos/*
 !/videos/README.md
 /Video_BE/

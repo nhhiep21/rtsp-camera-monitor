@@ -1,4 +1,4 @@
-"""Event log queries: CRUD audit now, stream incidents and reconnects from day 2."""
+"""Event log queries: camera changes (audit), stream state changes and incidents."""
 
 from collections.abc import Sequence
 from typing import Annotated
