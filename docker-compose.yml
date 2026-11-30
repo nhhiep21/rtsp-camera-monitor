@@ -1,0 +1,60 @@
+name: rtsp-camera-monitor
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # RTSP camera simulator: rtsp://rtsp-sim:8554/camNN loops one sample video forever.
+  rtsp-sim:
+    image: bluenviron/mediamtx:1.21.4-ffmpeg
+    restart: unless-stopped
+    volumes:
+      - ./rtsp-sim/mediamtx.yml:/mediamtx.yml:ro
+      - ${VIDEO_DIR:-./videos}:/videos:ro
+    ports:
+      - "8554:8554"   # RTSP, to check the streams from the host (ffprobe / VLC)
+    logging: *logging
+
+  db:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cameras}
+      POSTGRES_USER: ${POSTGRES_USER:-cameras}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cameras}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    logging: *logging
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    init: true   # tini as PID 1: forwards signals and reaps exited ffmpeg children
+    # No depends_on rtsp-sim: cameras may be offline, the backend must cope on its own.
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cameras}:${POSTGRES_PASSWORD:-cameras}@db:5432/${POSTGRES_DB:-cameras}
+      MAX_CHANNELS: ${MAX_CHANNELS:-32}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    logging: *logging
+
+volumes:
+  pgdata:

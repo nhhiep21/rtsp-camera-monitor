@@ -1,1 +1,138 @@
-# rtsp-camera-monitor
+# RTSP Camera Monitor
+
+ORBRO backend assignment **B1**: camera management and multi-channel RTSP video monitoring.
+Cameras are registered through a REST API; the backend ingests their RTSP streams and serves
+them to a web grid with per-tile FPS, per-channel health (connected / disconnected /
+reconnecting), FPS, latency and uptime, plus CPU / GPU / memory usage.
+
+> **Status: day 1 of 5.** Done: RTSP camera simulator, PostgreSQL schema and migrations,
+> camera CRUD API with an audit log, tests. Next: stream ingest and health monitoring (day 2),
+> web grid (day 3). Plan: [docs/PLAN.md](docs/PLAN.md).
+
+## Architecture
+
+```
+videos/*.mp4 ──► rtsp-sim (MediaMTX + ffmpeg, stream copy) ──► rtsp://rtsp-sim:8554/camNN
+                                                                      │ RTSP over TCP
+                    backend (FastAPI, asyncio, one process) ◄─────────┘
+                      ├─ REST API /api/...  ──────────────────► db (PostgreSQL)
+                      ├─ day 2: one ffmpeg decoder process per camera + watchdog
+                      └─ day 3: WebSocket frames ──► web grid
+```
+
+## Requirements
+
+- Docker Engine with the Compose plugin (developed with Docker 29.10.1 / Compose v5.8.1, Ubuntu 26.04)
+- Free ports 8000 (backend) and 8554 (RTSP)
+- The sample videos of `Video_BE.zip` (company material, not part of this repository)
+
+## Quick start
+
+```bash
+# 1. sample videos -> ./videos (or point VIDEO_DIR in .env to another folder)
+unzip Video_BE.zip && cp Video_BE/b1_streaming/*.mp4 videos/
+
+# 2. build and start rtsp-sim, db and backend (the backend runs the DB migrations on start)
+docker compose up -d --build
+docker compose ps                       # db and backend turn "healthy"
+
+# 3. look at a simulated camera from the host (or open the URL in VLC)
+ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name,width,height,avg_frame_rate \
+  rtsp://localhost:8554/cam01
+
+# 4. register cameras through the API
+docker compose exec backend python scripts/seed.py --count 4
+curl -s localhost:8000/api/cameras | python3 -m json.tool
+```
+
+Swagger UI: <http://localhost:8000/docs>. Make targets wrap the same commands
+(`make up`, `make seed N=8`, `make test`, `make logs`).
+
+Camera URLs are opened from inside the backend container, so they use the Compose service
+name, `rtsp://rtsp-sim:8554/cam01`, not `localhost`.
+
+## RTSP camera simulator
+
+`rtsp-sim/mediamtx.yml` defines `cam01` … `cam32`. Each path loops one sample video forever,
+assigned round-robin by file name (cam01 = chair.mp4, cam02 = door.mp4, …). FFmpeg copies the
+H.264 track without re-encoding and drops the audio. A publisher starts when the first reader
+connects and stops 10 s after the last one leaves, so unused paths cost nothing.
+After changing the video set: `python3 scripts/gen_mediamtx.py --videos videos --count 32`.
+
+## REST API
+
+| Method | Path | Description |
+|---|---|---|
+| POST | `/api/cameras` | register `{name, rtsp_url, width=640, height=360, fps=10, enabled=true}` |
+| GET | `/api/cameras` | list cameras |
+| GET | `/api/cameras/{id}` | one camera |
+| PATCH | `/api/cameras/{id}` | change some fields |
+| DELETE | `/api/cameras/{id}` | delete (its event history is kept) |
+| GET | `/api/events?camera_id=&limit=` | event log, newest first |
+| GET | `/api/cameras/{id}/events` | events of one camera |
+| GET | `/api/health` | readiness: API and database |
+
+Validation: `rtsp://` or `rtsps://` URL with a host; `fps` 1–30; `width` 160–1920 and
+`height` 90–1080, even numbers (output size of the grid stream); unknown fields are rejected
+(422). A duplicate name or more than `MAX_CHANNELS` cameras returns 409. Passwords in RTSP
+URLs are masked (`rtsp://user:***@host/...`) in every response and event.
+
+```bash
+curl -s -X POST localhost:8000/api/cameras -H 'Content-Type: application/json' \
+  -d '{"name": "gate", "rtsp_url": "rtsp://rtsp-sim:8554/cam05", "fps": 15}'
+curl -s -X PATCH localhost:8000/api/cameras/1 -H 'Content-Type: application/json' -d '{"fps": 5}'
+```
+
+## Configuration
+
+Environment variables, all optional (see `.env.example`):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VIDEO_DIR` | `./videos` | host folder with the sample videos |
+| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `cameras` | database credentials |
+| `BACKEND_PORT` | `8000` | host port of the backend |
+| `MAX_CHANNELS` | `32` | maximum number of registered cameras |
+| `LOG_LEVEL` | `INFO` | backend log level |
+
+## Tests
+
+```bash
+docker compose exec backend pytest                    # unit + API tests
+docker compose exec backend ruff check --no-cache .
+```
+
+The API tests use PostgreSQL, not SQLite: they create the database `<POSTGRES_DB>_test`
+and migrate it with Alembic, so the migrations are tested as well.
+
+## Project layout
+
+```
+docker-compose.yml         rtsp-sim, db, backend
+rtsp-sim/mediamtx.yml      simulator config, generated by scripts/gen_mediamtx.py
+scripts/gen_mediamtx.py    generator of the simulator config
+backend/
+  Dockerfile               Python 3.13 + ffmpeg; runs `alembic upgrade head`, then uvicorn
+  requirements*.in/.txt    top-level dependencies / locked versions
+  alembic/                 database migrations
+  app/
+    main.py                app factory and lifespan (database engine)
+    config.py              settings from environment variables
+    models.py              cameras, camera_status, camera_events
+    schemas.py             request / response validation
+    rtsp_url.py            URL validation and password masking
+    api/                   cameras, events, health routers
+  scripts/seed.py          registers N simulated cameras through the API
+  tests/
+docs/                      plan and AI usage log (report and results come later)
+```
+
+## Troubleshooting
+
+- `permission denied while trying to connect to the docker API`: add your user to the `docker`
+  group (`sudo usermod -aG docker $USER`), then log out and back in.
+- Port 8000 or 8554 is taken: set `BACKEND_PORT` in `.env`; for 8554 change the host side of
+  the `rtsp-sim` port mapping.
+- A camera path does not play: its video is missing from `VIDEO_DIR`
+  (`docker compose logs rtsp-sim`).
+- Start from an empty database: `docker compose down -v` (deletes the volume).

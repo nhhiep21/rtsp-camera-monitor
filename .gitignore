@@ -1,0 +1,18 @@
+# Sample videos are company-provided material: never commit them.
+/videos/*
+!/videos/README.md
+/Video_BE/
+/Video_BE.zip
+
+# Local configuration
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Raw benchmark output (summaries go to docs/results/)
+/docs/results/raw/
