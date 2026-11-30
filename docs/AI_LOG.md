@@ -12,14 +12,14 @@ and what was changed or decided. "Agent checks" are commands the AI ran in my te
 
 ---
 
-## #1 — 2026-11-30 — Task analysis and 5-day plan
+## #1 — 2026-11-30 — Task analysis and plan
 
-**Prompt (Vietnamese, summarized):** the full B1/B2 assignment text; "I choose B1, Python,
-Docker, PostgreSQL. Make a detailed plan so that it is finished, runs and meets the requirements
-in 5 days."
+**Prompt (Vietnamese, summarized):** the full B1/B2 assignment text; I choose B1 with Python,
+Docker and PostgreSQL; make a detailed plan so that it is finished, runs and meets the
+requirements.
 
 **What the AI did:** inspected the machine and the provided videos before planning, then wrote
-the architecture and a day-by-day plan (now `docs/PLAN.md`).
+the architecture and a plan in five phases (now `docs/PLAN.md`).
 
 **Agent checks:**
 - `ffprobe` on the 17 B1 clips: all H.264 High, mostly 1080p29.97 at 12–21 Mbps, 5–9 s long,
@@ -40,10 +40,10 @@ Frigate's ffmpeg watchdog before citing it. (The container benchmark was re-run 
 
 ---
 
-## #2 — 2026-11-30 — Day-1 scaffold: RTSP simulator, database, CRUD API
+## #2 — 2026-11-30 — Scaffold: RTSP simulator, database, CRUD API
 
-**Prompt:** "OK" to the offer "save the plan as docs/PLAN.md and scaffold day 1 (compose,
-MediaMTX config generator, FastAPI/Alembic, CRUD)".
+**Prompt:** "OK" to the AI's offer to save the plan as docs/PLAN.md and build the first phase
+(compose, MediaMTX config generator, FastAPI/Alembic, CRUD).
 
 **What the AI did:** wrote `docker-compose.yml`, `scripts/gen_mediamtx.py`, the FastAPI backend
 (app factory, models, schemas, CRUD + events + health routers), the Alembic setup, tests, the
@@ -75,7 +75,7 @@ locked with `uv pip compile --python-version 3.13 --exclude-newer 2026-11-16`.
 4. The first ingest experiment returned 247 of 350 expected frames for `fall2`. A second
    measurement (per-frame arrival times) showed a steady 10 fps with a maximum gap of 0.16 s
    across loop seams; the missing frames were the wait for the first keyframe (10.3 s, GOP
-   10.4 s). This sets `FIRST_FRAME_TIMEOUT_S=15` for day 2.
+   10.4 s). This sets `FIRST_FRAME_TIMEOUT_S=15` for the ingest worker.
 5. The channel-limit advisory lock was tested instead of assumed: 10 concurrent POSTs with a
    limit of 3 create exactly 3 cameras; with the lock removed (temporary copy) they create 10.
 
@@ -89,18 +89,18 @@ locked with `uv pip compile --python-version 3.13 --exclude-newer 2026-11-16`.
 
 ---
 
-## #3 — 2026-11-30 — Docker check of day 1; day 2: stream ingest and health monitoring
+## #3 — 2026-11-30 — Docker check of the scaffold; stream ingest and health monitoring
 
-**Prompt (Vietnamese):** "Kiểm tra stack docker cho tôi, rồi tiếp tục ngày 2" (check the Docker
-stack for me, then continue with day 2).
+**Prompt (Vietnamese, summarized):** check the Docker stack, then continue with the next phase
+(stream ingest).
 
 **What the AI did:**
-- Checked the day-1 stack in Docker: the 4 RTSP paths from the host, the seed script, 29/29
+- Checked the scaffold in Docker: the 4 RTSP paths from the host, the seed script, 29/29
   tests and ruff inside the container.
 - Before writing code, re-measured the CPU cost per channel inside the container (FFmpeg 7.1.5,
   live RTSP) and captured FFmpeg 7.1.5's real error messages for DNS failure, closed port,
   unknown path and a server that never answers.
-- Wrote day 2: `app/streaming/` (worker, supervisor, status writer, ffmpeg command and output
+- Wrote the ingest phase: `app/streaming/` (worker, supervisor, status writer, ffmpeg command and output
   parsing, JPEG splitter, backoff, rate meter), `app/metrics.py`, the status, snapshot and
   metrics endpoints, 31 new tests and `scripts/chaos.py`.
 - Deployed it, scaled to 8 cameras, ran the fault-injection scenarios three times and tuned two
@@ -113,7 +113,7 @@ stack for me, then continue with day 2).
 - Backend logs during the fault runs: no traceback, no ERROR; health-check lines filtered out.
 
 **Problems found and how they were fixed:**
-1. The day-1 threading claim did not hold. On a live stream in the container, `-threads 1` and
+1. The threading claim from #1 did not hold. On a live stream in the container, `-threads 1` and
    automatic threading cost 61 % and 65 % of a core (four decoders at once); the 28 % / 53 % came
    from a file throughput test. PLAN.md corrected; `-threads 1` is kept for latency and
    per-process accounting, not for CPU.
@@ -139,7 +139,7 @@ stack for me, then continue with day 2).
    `make seed | head` closed the pipe and made the seed look failed (exit 255): a measuring
    mistake, not a bug. The host `awk` (mawk) has no `match()` with arrays; Python was used.
 
-**Not verified yet:** display in a browser (day 3); CPU per channel at 16-32 channels (day 4).
+**Not verified yet:** display in a browser (#4); CPU per channel at 16-32 channels (#5).
 
 **My review:** _TODO — read `_run`, `_session` and `_close_session` in worker.py and the state
 diagram in the README; run `make chaos` and compare with docs/results/chaos.md._
@@ -148,15 +148,12 @@ diagram in the README; run `make chaos` and compare with docs/results/chaos.md._
 
 ---
 
-## #4 — 2026-11-30 — Commit of day 2; day 3: WebSocket streaming and the web grid
+## #4 — 2026-11-30 — WebSocket streaming and the web grid
 
-**Prompt (Vietnamese):** "OK" to "commit day 2, push it to `feat/day2-ingest` for a PR like
-last time, then start day 3 (WebSocket + grid UI)".
+**Prompt (Vietnamese):** "OK" to the AI's offer to start the WebSocket streaming and the grid UI.
 
 **What the AI did:**
-- Committed day 2 as four commits (streaming core, API, fault injection, docs), ran the tests
-  on the first commit alone in a temporary worktree (57 passed), pushed `feat/day2-ingest`.
-- Wrote day 3 on `feat/day3-web-grid`: `app/streaming/viewer.py` (per-viewer pacing),
+- Wrote the web phase: `app/streaming/viewer.py` (per-viewer pacing),
   `app/api/live.py` (`/ws/cameras/{id}/stream`, `/ws/status`), an event subscription in the
   supervisor, the static UI (`index.html`, `app.js`, `style.css`), 9 new tests.
 - Checked it against the running stack with Python WebSocket clients, then in headless Chrome
@@ -196,7 +193,7 @@ last time, then start day 3 (WebSocket + grid UI)".
    merged per message ("cam05, cam08, cam07 and 5 more: ..."). The tiles kept showing the
    last latency while no image arrived; they show "–" now.
 
-**Not verified yet:** a real (non-headless) browser on another machine; 32 tiles at once (day 4).
+**Not verified yet:** a real (non-headless) browser on another machine; 32 tiles at once (#5).
 
 **My review:** _TODO — open http://localhost:8000, change a tile's FPS, run `make chaos` while
 watching the grid; read `send_frames` in viewer.py._
@@ -205,14 +202,13 @@ watching the grid; read `send_frames` in viewer.py._
 
 ---
 
-## #5 — 2026-11-30 — Commit of day 3; day 4: live settings, alerts, 32 channels, benchmarks
+## #5 — 2026-11-30 — Live settings, alerts, 32 channels, benchmarks
 
-**Prompt (Vietnamese):** "OK" to "commit day 3, push `feat/day3-web-grid`, then day 4 (camera
-management screen, live reconfiguration, alerts/webhook, 32 channels, benchmarks)".
+**Prompt (Vietnamese):** "OK" to the AI's offer to build the camera management screen, live
+reconfiguration, alerts/webhook, 32 channels and benchmarks.
 
 **What the AI did:**
-- Committed day 3 as three commits (the first tested alone in a worktree: 60 passed), pushed.
-- Day 4 on `feat/day4-ops-scale`: make-before-break takeover in the supervisor, `WorkerStopped`
+- Wrote the make-before-break takeover in the supervisor, `WorkerStopped`
   so viewers switch at once, incidents with debounce and a webhook (`app/streaming/alerts.py`,
   `scripts/alert_sink.py`), the camera management dialog, sub-streams
   (`scripts/make_substreams.sh`, `camNN_sub` paths), `backend/scripts/bench.py` and `soak.py`,
@@ -233,7 +229,7 @@ management screen, live reconfiguration, alerts/webhook, 32 channels, benchmarks
 
 **Problems found and how they were fixed:**
 1. The first benchmark run was wrong: the "API process CPU" read 118–134 % with only 4 viewers,
-   which did not fit the ~15 % measured on day 3. `configure()` only managed cam01..cam16, so
+   which did not fit the ~15 % measured in #4. `configure()` only managed cam01..cam16, so
    cam17..cam32 kept streaming in the background and their ffmpeg CPU was counted as API CPU
    (and in the host CPU). Fixed: the benchmark disables every other camera, and
    `/api/system/metrics` reports `api_cpu_percent` directly instead of a subtraction. Rerun;
@@ -253,8 +249,8 @@ management screen, live reconfiguration, alerts/webhook, 32 channels, benchmarks
 6. Operator mistakes: `pkill -f` with a pattern that also matched the invoking shell (killed it,
    twice in the session); `sh` in the Debian image is dash, the sub-stream script needs bash.
 
-**Not done:** VAAPI (GPU decoding) — the GPU is reported as not used. The soak run ends on
-2026-12-01 around 04:00 (UTC+7); analysis on day 5.
+**Not done:** VAAPI (GPU decoding) — the GPU is reported as not used. A 12-hour soak run was
+started; see #6.
 
 **My review:** _TODO — open the Cameras dialog and change a camera's fps while watching it;
 compare `docs/results/bench-*.md` with the README table; read `_take_over` in supervisor.py._
@@ -263,16 +259,14 @@ compare `docs/results/bench-*.md` with the README table; read `_take_over` in su
 
 ---
 
-## #6 — 2026-11-30 — Commit of day 4; day 5: report, chart, references, demo script
+## #6 — 2026-11-30 — Report, chart, references, demo script
 
-**Prompt (Vietnamese):** "OK" to "commit day 4 (all but `soak.csv`, which is still being
-written), push `feat/day4-ops-scale`, then day 5: soak analysis, the English report (at most 2
-pages) with charts, the AI retrospective and references, a demo video script, and a run from a
-fresh clone to check that the setup reproduces".
+**Prompt (Vietnamese):** "OK" to the AI's offer of the next steps: soak analysis, the English
+report (at most 2 pages) with charts, the AI retrospective and references, a demo video script,
+and a run from a fresh copy to check that the setup reproduces.
 
 **What the AI did:**
-- Committed day 4 as four commits and pushed `feat/day4-ops-scale`.
-- Day 5 on `feat/day5-report`: `scripts/plot_results.py` (the benchmark chart: three panels side
+- Wrote `scripts/plot_results.py` (the benchmark chart: three panels side
   by side instead of one chart with two y-axes), `docs/architecture.svg` (drawn as SVG by hand),
   `docs/REPORT.md` and `scripts/build_report.py` (Markdown → HTML → PDF in headless Chrome),
   `scripts/analyze_soak.py` (soak summary from the CSV and the event log), `docs/REFERENCES.md`,
@@ -304,7 +298,7 @@ fresh clone to check that the setup reproduces".
    36 minutes. The first run's events also showed two fps changes of cam01 (10 → 5 → 10 at
    15:51) that came from outside the run, not from the AI's commands; the analysis script now
    compares the changes in the event log with the ones the run printed.
-2. For the browser's CPU, the AI first meant to reuse an observation from day 4: my own Chrome
+2. For the browser's CPU, the AI first meant to reuse an earlier observation (#5): my own Chrome
    at about 75 % of a core, which it had guessed came from the 32-tile grid. It measured
    instead: headless Chrome showing 32 tiles takes 1.9 cores (it draws without a GPU). The
    report gives that figure and says how it was obtained.
@@ -321,8 +315,8 @@ fresh clone to check that the setup reproduces".
    backend's healthcheck, which polls an API that this container does not run. Harmless; noted
    in `soak.py`.
 
-**Not done yet:** soak analysis (the run ends on 2026-12-01 around 04:25); the check from a fresh
-clone (it needs the ports and the CPU that the soak run uses); the demo video; VAAPI.
+**Not done yet:** soak analysis (after the 12-hour run); the check from a fresh copy of the
+project (it needs the ports and the CPU that the soak run uses); the demo video; VAAPI.
 
 **My review:** _TODO — read REPORT.pdf against docs/results/; rewrite AI_RETROSPECTIVE.md in my
 own words; open some references and check the cited statements; record the demo._

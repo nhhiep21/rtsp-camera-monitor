@@ -1,7 +1,7 @@
 # RTSP Camera Monitor: assignment B1 report
 
-<p class="byline">Nguyen Huu Hiep · December 2026 · code, setup and demo steps:
-<a href="https://github.com/nhhiep21/rtsp-camera-monitor">github.com/nhhiep21/rtsp-camera-monitor</a> (README)</p>
+<p class="byline">Nguyen Huu Hiep · December 2026 · setup, run and demo steps: README.md in the
+submitted archive</p>
 
 ## 1. The task and what makes it hard
 
