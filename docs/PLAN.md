@@ -10,8 +10,8 @@
 |---|---|---|---|
 | 1 | T2 30/11 | RTSP giả lập, DB, CRUD API | ✅ PR #1 đã merge; stack Docker chạy, 29 test xanh trong container |
 | 2 | T3 01/12 | Ingest worker, watchdog, reconnect, status | ✅ xong sớm (30/11), PR #2: 8 kênh 10 fps, 60 test, chaos test 5 kịch bản |
-| 3 | T4 02/12 | Đưa stream lên web + Grid UI | ✅ xong sớm (30/11): grid trong Chrome thật, FPS từng ô, độ trễ 2–10 ms, 69 test |
-| 4 | T5 03/12 | Bonus, 32 kênh, benchmark, soak | ☐ |
+| 3 | T4 02/12 | Đưa stream lên web + Grid UI | ✅ xong sớm (30/11), PR #3: grid trong Chrome thật, FPS từng ô, độ trễ 2–10 ms, 69 test |
+| 4 | T5 03/12 | Bonus, 32 kênh, benchmark, soak | ✅ xong sớm (30/11): make-before-break, cảnh báo + webhook, màn hình quản lý, 32 kênh, benchmark, soak 12 h đang chạy; VAAPI chưa làm |
 | 5 | T6 04/12 | Đo lường, tài liệu, demo, nộp | ☐ |
 
 Dự phòng 05–07/12 (hạn 7 ngày): chỉ dùng lượt nộp lại duy nhất khi phát hiện lỗi tái lập.
@@ -35,6 +35,7 @@ Dự phòng 05–07/12 (hạn 7 ngày): chỉ dùng lượt nộp lại duy nh�
 | Lỗi thật của FFmpeg 7.1.5 (Ngày 2) | Path sai trên MediaMTX → **400** (không phải 404); server im lặng → dòng cuối "Invalid data", nguyên nhân thật ("Connection timed out") nằm ở dòng trước; DNS → dòng cuối "Input/output error"; server đóng kết nối → exit 0 + dòng thống kê "frame=…" (in cả khi `-nostats`) | Phân loại quét toàn bộ stderr theo thứ tự ưu tiên; test dùng đúng các dòng thật |
 | 8 kênh trong Docker (Ngày 2) | 8/8 CONNECTED, 10.0 fps/kênh; ffmpeg tổng 292% 1 core; host CPU 58% / 8 luồng; RAM container 569 MB (tổng RSS từng process 509 MB với 4 kênh — RSS đếm trùng thư viện dùng chung, cgroup chính xác hơn) | Số liệu cho report |
 | Phát ảnh tới người xem (Ngày 3) | Bản đầu giữ nhịp riêng của người xem → mỗi người một độ trễ cố định 21–83 ms (tới 1 khung hình). Gửi ngay khi có ảnh + lịch neo → **p50 2–4 ms, p95 ≤ 10 ms**; 8 người xem tốn ~15% 1 core Python; CPU ffmpeg không đổi theo số người xem | Số liệu cho report (encode 1 lần, fan-out N lần) |
+| Benchmark (Ngày 4, `docs/results/bench-*.md`) | 1080p gốc: 12 kênh ổn (host 74%), **16 kênh bão hoà** (host 100%, ingest min 7.5 fps, người xem nhận 6.3 fps, p95 116 ms, không reconnect). Sub 360p: **32 kênh 10 fps**, host 34%, process API 49% 1 core, RAM container 1.3 GiB | Nút thắt 1: CPU decode; nút thắt 2: process API (Python, 1 core) khi ~80 kênh × 10 fps |
 | Chaos test (Ngày 2, `docs/results/`) | Phát hiện: stop 0.4 s, pause 5.2 s, kill 0.2 s, freeze 5.3 s. Hồi phục sau tinh chỉnh: stop median 4.1 s, kill 2.5 s, freeze 9.4 s | Tinh chỉnh từ số đo: `STABLE_AFTER_S` 60→10 (kill 19.6→2.4 s), `BACKOFF_MAX_S` 30→10 (stop median 12.2→4.1 s) |
 | Đo latency | drawtext `%{localtime\:%T.%3N}` in đồng hồ ms (FFmpeg 8) | Thí nghiệm glass-to-glass |
 | GPU stats | i915 có `drm-engine-video` trong `/proc/<pid>/fdinfo` (không cần root), 2 video engine | % GPU của các process ffmpeg khi bật VAAPI |
@@ -105,15 +106,15 @@ videos/*.mp4 ─► [rtsp-sim] MediaMTX + ffmpeg (-re -stream_loop -1 -c copy, o
 - [x] Verify: 2 người xem cùng camera 2 fps / 10 fps → nhận 1.99 / 9.95 fps, CPU ffmpeg không đổi; 8 người xem → 9.8–10 fps, p50 2–4 ms; Chrome headless (DevTools Protocol): pause rtsp-sim → cả 8 ô "Reconnecting" + 1 toast, unpause → xanh lại sau ~13 s (ảnh trong `docs/screenshots/`)
 - **DoD:** 4+ ô live; đổi FPS từng ô; stop rtsp-sim → badge đổi ≤ 6 s rồi tự xanh ✅
 
-### Ngày 4 (03/12) — Bonus + 32 kênh + công cụ đo
-- [ ] UI quản lý camera (bảng + form thêm/sửa/xoá/bật-tắt)
-- [ ] Hot-apply: PATCH fps/resolution/url → make-before-break → event `CONFIG_APPLIED` + thời gian áp dụng
-- [ ] Alert: `INCIDENT_OPENED/RESOLVED` (debounce ≥ N s), toast UI, webhook tuỳ chọn (`ALERT_WEBHOOK_URL`, timeout 2 s) + endpoint sink để demo
-- [ ] `scripts/make_substreams.sh` → bản 640×360 (GOP 1 s, ~800 kbps, không audio) ở `camXX_sub`; seed 32 camera; grid 6×6
-- [ ] `scripts/bench.py` (N client WS headless → CSV) + `scripts/plot.py`; chạy ma trận đo (mục 5)
-- [ ] *(Stretch, timebox 3 h)* VAAPI: `docker-compose.vaapi.yml` (`/dev/dri/renderD128`, `intel-media-va-driver`), `HWACCEL=vaapi`; GPU% từ delta `drm-engine-video`. Không xong → GPU "N/A" + ghi vào Limitations
-- [ ] Tối: soak test qua đêm (16 kênh gốc hoặc 32 kênh sub, chaos 10 phút/lần)
-- **DoD:** 32 kênh hiển thị; có CSV + biểu đồ; soak đang chạy
+### Ngày 4 (03/12 → làm xong 30/11) — Bonus + 32 kênh + công cụ đo
+- [x] UI quản lý camera (dialog "Cameras": thêm/sửa/xoá/bật-tắt; URL có mật khẩu không bao giờ hiện/gửi lại; lỗi 409/422 hiện ngay) — kiểm tra bằng Chrome: thêm camera thứ 33 → "channel limit reached", sửa fps, xoá rồi thêm lại
+- [x] Hot-apply make-before-break: ffmpeg mới chạy song song, người xem chuyển ngay khi có ảnh đầu (worker cũ dừng → `WorkerStopped` đánh thức người xem), giữ uptime; worker chờ/đang nghỉ không ghi trạng thái; `CONFIG_APPLIED` (took_s, seamless). Stack thật: 2.6/2.9 s, luôn "connected" (mục tiêu < 2 s chưa đạt — thời gian là ffmpeg mới kết nối + keyframe, nhưng không mất hình)
+- [x] Alert: `INCIDENT_OPENED/RESOLVED` sau `ALERT_AFTER_S`=10 s (chớp tắt ngắn hơn chỉ vào log), webhook JSON (`ALERT_WEBHOOK_URL`, timeout 2 s, thử lại 1 lần) + `scripts/alert_sink.py`. Stack thật: tắt rtsp-sim 25 s → 32 incident mở + 32 đóng, sink nhận 64 lời gọi
+- [x] `scripts/make_substreams.sh` (`make substreams`, chạy bằng image backend: 17 file trong 84 s) → `camNN_sub`; 32 camera; grid 6×6 trong Chrome
+- [x] `backend/scripts/bench.py` (`make bench`, chạy trong mạng compose bằng image backend) → `docs/results/bench-*.md/.csv`. Biểu đồ: để Ngày 5 (report)
+- [ ] *(Stretch)* VAAPI: chưa làm — GPU hiện "not used"; ghi vào Limitations (có thể làm Ngày 5 nếu còn giờ)
+- [x] Soak 12 h (`backend/scripts/soak.py`, container `soak`, 32 kênh sub, người xem 5 fps, đổi fps 10 phút/lần, tắt-bật camera 30 phút/lần) → `docs/results/soak.csv`, phân tích Ngày 5
+- **DoD:** 32 kênh hiển thị; có CSV ✅ (biểu đồ: Ngày 5); soak đang chạy ✅
 
 ### Ngày 5 (04/12) — Đo lường, tài liệu, demo, tái lập, nộp
 - [ ] Phân tích soak: độ dốc RSS (MB/h), số reconnect = số lỗi đã bơm, không kênh nào kẹt
