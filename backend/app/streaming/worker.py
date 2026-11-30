@@ -39,6 +39,10 @@ class Frame:
     jpeg: bytes
 
 
+class WorkerStopped(Exception):
+    """Raised to someone waiting for images of a worker that has been stopped."""
+
+
 @dataclass(frozen=True)
 class StreamEvent:
     """A change worth keeping in the event log."""
@@ -115,10 +119,18 @@ class CameraWorker:
         if self.state is not StreamState.STOPPED:
             event = StreamEvent("STREAM_STOPPED", "info", f"stream stopped: {reason}")
             self._set_state(StreamState.STOPPED, event)
+            self._wake_waiters()  # viewers waiting here look for the camera's new worker
+
+    @property
+    def stopped(self) -> bool:
+        return self.state is StreamState.STOPPED
 
     async def wait_frame(self, after_seq: int = 0) -> Frame:
-        """The newest image with seq > after_seq, waiting for it if necessary."""
+        """The newest image with seq > after_seq, waiting for it if necessary.
+        Raises WorkerStopped once the worker is stopped."""
         while (frame := self.latest) is None or frame.seq <= after_seq:
+            if self.stopped:
+                raise WorkerStopped
             await self._frame_ready.wait()
         return frame
 
@@ -252,8 +264,12 @@ class CameraWorker:
         self.frames_total += 1
         self.latest = Frame(self.frames_total, time.time(), jpeg)
         self._ingest_rate.tick(time.monotonic())
+        self._wake_waiters()
+
+    def _wake_waiters(self) -> None:
+        """Wake everyone in wait_frame(); later callers wait on a fresh event."""
         ready, self._frame_ready = self._frame_ready, asyncio.Event()
-        ready.set()  # wake everyone waiting in wait_frame()
+        ready.set()
 
     def _connected(self, time_to_first_frame: float) -> None:
         now = utcnow()

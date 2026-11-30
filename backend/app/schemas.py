@@ -107,6 +107,7 @@ class ContainerMetrics(BaseModel):
 
 class BackendMetrics(BaseModel):
     cpu_percent: float = Field(description="API process + all ffmpeg processes, % of one core")
+    api_cpu_percent: float = Field(description="the API process alone, % of one core")
     rss_bytes: int
     ffmpeg_processes: int
 

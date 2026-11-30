@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     reconcile_interval_s: float = 10.0
     metrics_interval_s: float = 2.0
 
+    # Alerts: a stream down this long opens an incident (shorter blips: event log only).
+    alert_after_s: float = 10.0
+    alert_webhook_url: str | None = None  # POSTed as JSON when an incident opens or closes
+
 
 @lru_cache
 def get_settings() -> Settings:
