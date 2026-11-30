@@ -2,6 +2,6 @@
 #   uv pip compile requirements-dev.in -c requirements.txt --python-version 3.13 \
 #     --python-platform linux --exclude-newer 2026-11-16 -o requirements-dev.txt
 pytest
-httpx
+httpx2
 asgi-lifespan
 ruff

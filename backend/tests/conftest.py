@@ -9,7 +9,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-import httpx
+import httpx2
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -63,6 +63,21 @@ def test_settings() -> Settings:
 
 
 @pytest.fixture
+def clean_database(test_settings: Settings) -> None:
+    """For synchronous tests (TestClient): start from empty tables."""
+
+    async def truncate() -> None:
+        engine = create_async_engine(test_settings.database_url)
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("TRUNCATE cameras, camera_status, camera_events RESTART IDENTITY CASCADE")
+            )
+        await engine.dispose()
+
+    asyncio.run(truncate())
+
+
+@pytest.fixture
 async def app(test_settings: Settings) -> AsyncIterator[FastAPI]:
     app = create_app(test_settings)
     async with LifespanManager(app):
@@ -75,7 +90,7 @@ async def app(test_settings: Settings) -> AsyncIterator[FastAPI]:
 
 
 @pytest.fixture
-async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+async def client(app: FastAPI) -> AsyncIterator[httpx2.AsyncClient]:
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://test") as http:
         yield http

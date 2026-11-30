@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import logging
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -16,6 +17,8 @@ from app.streaming.worker import CameraWorker, CommandBuilder, Frame, StreamEven
 from app.streaming.writer import StatusWriter
 
 log = logging.getLogger(__name__)
+
+EVENT_QUEUE_SIZE = 256  # per subscriber; a subscriber that falls this far behind misses events
 
 
 class StreamSupervisor:
@@ -43,6 +46,7 @@ class StreamSupervisor:
         self._command_builder = command_builder
         self._wake = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
+        self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
 
     async def start(self) -> None:
         self._task = asyncio.create_task(self._loop(), name="stream-supervisor")
@@ -72,6 +76,15 @@ class StreamSupervisor:
     def latest_frame(self, camera_id: int) -> Frame | None:
         worker = self.workers.get(camera_id)
         return worker.latest if worker else None
+
+    def subscribe(self) -> asyncio.Queue[dict[str, Any]]:
+        """A queue that receives every stream event as it happens (for the web UI)."""
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=EVENT_QUEUE_SIZE)
+        self._subscribers.add(queue)
+        return queue
+
+    def unsubscribe(self, queue: asyncio.Queue[dict[str, Any]]) -> None:
+        self._subscribers.discard(queue)
 
     async def _loop(self) -> None:
         while True:
@@ -130,4 +143,19 @@ class StreamSupervisor:
             started += 1
 
     def _on_change(self, worker: CameraWorker, event: StreamEvent | None) -> None:
-        self._writer.submit(worker.camera_id, worker.status(), event, utcnow())
+        at = utcnow()
+        self._writer.submit(worker.camera_id, worker.status(), event, at)
+        if event is None:
+            return
+        message = {
+            "id": None,  # same shape as GET /api/events; the database id is not known yet
+            "camera_id": worker.camera_id,
+            "ts": at.isoformat(),
+            "type": event.type,
+            "severity": event.severity,
+            "message": event.message,
+            "data": event.data,
+        }
+        for queue in self._subscribers:
+            with contextlib.suppress(asyncio.QueueFull):  # a stuck viewer only misses events
+                queue.put_nowait(message)
