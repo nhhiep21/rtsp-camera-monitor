@@ -49,6 +49,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-cameras}:${POSTGRES_PASSWORD:-cameras}@db:5432/${POSTGRES_DB:-cameras}
       MAX_CHANNELS: ${MAX_CHANNELS:-32}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    extra_hosts:  # lets ALERT_WEBHOOK_URL reach a receiver on the host (scripts/alert_sink.py)
+      - "host.docker.internal:host-gateway"
     ports:
       - "${BACKEND_PORT:-8000}:8000"
     healthcheck:

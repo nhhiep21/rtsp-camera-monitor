@@ -202,3 +202,61 @@ last time, then start day 3 (WebSocket + grid UI)".
 watching the grid; read `send_frames` in viewer.py._
 
 **Changed / decided:** _TODO._
+
+---
+
+## #5 — 2026-11-30 — Commit of day 3; day 4: live settings, alerts, 32 channels, benchmarks
+
+**Prompt (Vietnamese):** "OK" to "commit day 3, push `feat/day3-web-grid`, then day 4 (camera
+management screen, live reconfiguration, alerts/webhook, 32 channels, benchmarks)".
+
+**What the AI did:**
+- Committed day 3 as three commits (the first tested alone in a worktree: 60 passed), pushed.
+- Day 4 on `feat/day4-ops-scale`: make-before-break takeover in the supervisor, `WorkerStopped`
+  so viewers switch at once, incidents with debounce and a webhook (`app/streaming/alerts.py`,
+  `scripts/alert_sink.py`), the camera management dialog, sub-streams
+  (`scripts/make_substreams.sh`, `camNN_sub` paths), `backend/scripts/bench.py` and `soak.py`,
+  a `reconfig` scenario in `scripts/chaos.py`, 7 new tests.
+- Checked everything on the running stack: reconfiguration while streaming, a 25 s RTSP server
+  outage with the webhook receiver, the management dialog driven in headless Chrome, 32
+  channels in the 6 × 6 grid, the benchmark for both profiles; started a 12-hour soak run.
+
+**Agent checks:**
+- 76 tests pass; the full suite 3 runs in a row; ruff clean for backend and scripts.
+- Reconfiguration: new fps and size live after 2.6 s and 2.9 s, the state never left
+  "connected", `seamless: true`; switching 8 cameras to their sub-stream: 8/8 seamless.
+- Alerts: 32 incidents opened 10 s after the failures and closed after the recovery; the
+  receiver got 64 webhook calls with name, start time and reason.
+- Benchmark (clean run): 12 channels of the 1080p originals at 74 % host CPU; 16 saturate the
+  laptop (ingest 7.5 fps min, delivery 6.3 fps, p95 116 ms) with no reconnect; 32 sub-streams
+  at 10 fps with 34 % host CPU.
+
+**Problems found and how they were fixed:**
+1. The first benchmark run was wrong: the "API process CPU" read 118–134 % with only 4 viewers,
+   which did not fit the ~15 % measured on day 3. `configure()` only managed cam01..cam16, so
+   cam17..cam32 kept streaming in the background and their ffmpeg CPU was counted as API CPU
+   (and in the host CPU). Fixed: the benchmark disables every other camera, and
+   `/api/system/metrics` reports `api_cpu_percent` directly instead of a subtraction. Rerun;
+   the first results were discarded.
+2. Self-review of the takeover code before testing found an orphan risk: removing the old
+   worker from `_retiring` in a `finally` would lose track of it if shutdown cancelled the
+   takeover during `stop()`. It is removed only after a successful stop now (tested: shutdown
+   during a takeover leaves no ffmpeg).
+3. The replaced worker would also have overwritten the new worker's saved status with
+   "stopped". Only the current worker of a camera records state changes now; the takeover is
+   recorded once, as `CONFIG_APPLIED`.
+4. Viewers noticed a replaced worker only after their 1 s wait; `stop()` now wakes them
+   (`WorkerStopped`), measured below 0.1 s in a test.
+5. The live reconfiguration takes 2.6–2.9 s, above the plan's 2 s target: it is the new
+   ffmpeg's connection plus its first keyframe. There is no interruption, so the target was
+   about the wrong thing; noted as is.
+6. Operator mistakes: `pkill -f` with a pattern that also matched the invoking shell (killed it,
+   twice in the session); `sh` in the Debian image is dash, the sub-stream script needs bash.
+
+**Not done:** VAAPI (GPU decoding) — the GPU is reported as not used. The soak run ends on
+2026-12-01 around 04:00 (UTC+7); analysis on day 5.
+
+**My review:** _TODO — open the Cameras dialog and change a camera's fps while watching it;
+compare `docs/results/bench-*.md` with the README table; read `_take_over` in supervisor.py._
+
+**Changed / decided:** _TODO._

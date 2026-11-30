@@ -5,11 +5,11 @@ Cameras are registered through a REST API; the backend ingests their RTSP stream
 them to a web grid with per-tile FPS, per-channel health (connected / disconnected /
 reconnecting), FPS, latency and uptime, plus CPU / GPU / memory usage.
 
-> **Status: day 3 of 5.** Done: RTSP camera simulator, camera CRUD API, stream ingest with
-> one ffmpeg process per camera, watchdog and automatic reconnect, status and event log,
-> CPU/memory metrics, fault injection, and the web grid with per-tile frame rates over
-> WebSockets. Next: camera management screen, live reconfiguration, 32 channels and
-> benchmarks (day 4). Plan: [docs/PLAN.md](docs/PLAN.md).
+> **Status: day 4 of 5.** Done: RTSP camera simulator, camera CRUD API and management
+> screen, stream ingest with one ffmpeg process per camera, watchdog and automatic
+> reconnect, settings applied live without interruption, incidents with webhook alerts,
+> the web grid with per-tile frame rates over WebSockets, 32 channels, benchmarks and fault
+> injection. Next: report and demo (day 5). Plan: [docs/PLAN.md](docs/PLAN.md).
 
 ![Web grid: 8 cameras, 3 × 3 layout](docs/screenshots/day3-grid-3x3.jpg)
 
@@ -56,7 +56,16 @@ curl -s localhost:8000/api/system/metrics | python3 -m json.tool
 # 4. optional: look at a simulated camera from the host (or open the URL in VLC)
 ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name,width,height \
   rtsp://localhost:8554/cam01
+
+# 5. 32 channels: 640x360 sub-streams of the videos (about 1.5 min, with the backend image)
+make substreams
+docker compose exec backend python scripts/seed.py --start 5 --count 28 --suffix _sub
 ```
+
+The original videos are 1080p at 12–21 Mbit/s: a laptop with 4 cores decodes about 12 of
+them in real time (see Benchmarks). IP cameras offer a low-resolution second stream for
+multi-camera grids; `make substreams` makes such a copy of every video (`camNN_sub` in
+rtsp-sim), and 32 of those stream at 10 fps on the same laptop with a third of its CPU.
 
 Swagger UI: <http://localhost:8000/docs>. Make targets wrap the same commands
 (`make up`, `make seed N=8`, `make test`, `make chaos`, `make logs`).
@@ -88,7 +97,17 @@ CONNECTING ─first image─► CONNECTED ─(no image for 5 s | ffmpeg exits)�
   codec/size/fps, and the ffmpeg process's CPU and memory.
 - **Events** (`GET /api/events`): `STREAM_UP` (with time to first image and downtime),
   `STREAM_DOWN` (with the reason), `CONNECT_FAILED` (once per distinct error, not per retry),
-  `STREAM_STOPPED`, plus the CRUD audit events.
+  `STREAM_STOPPED`, `CONFIG_APPLIED`, `INCIDENT_OPENED` / `INCIDENT_RESOLVED`, plus the CRUD
+  audit events.
+- **New settings without interruption** (make-before-break): a PATCH of the URL, size or fps
+  starts a second ffmpeg next to the running one; viewers move to it as soon as its first image
+  is out, then the old one stops. The stream stays connected and keeps its uptime;
+  `CONFIG_APPLIED` records how long it took. Settings that never produce an image are applied
+  after the first-frame timeout anyway, with a warning, so the error shows.
+- **Incidents and alerts**: a camera down for `ALERT_AFTER_S` (10 s) opens an incident,
+  its recovery closes it; shorter blips stay in the event log only. Both are POSTed as JSON to
+  `ALERT_WEBHOOK_URL` when set (try it with `python3 scripts/alert_sink.py` and
+  `ALERT_WEBHOOK_URL=http://host.docker.internal:9099/alerts docker compose up -d`).
 
 ## Web UI
 
@@ -111,6 +130,11 @@ panel lists events as they happen, and a stream that drops or comes back raises 
   12-byte header with each image), with the browser's clock corrected from the server time in
   `/ws/status`. Images are decoded with `createImageBitmap`, and only the newest is drawn.
 - A hidden tab closes every stream; tiles reconnect on their own.
+- **Cameras** (header button): a table to add, edit (name, URL, size, fps, on/off) and delete
+  cameras through the REST API. A password in an RTSP URL is never shown or sent back: the field
+  stays empty unless a new URL is typed.
+
+![Camera management](docs/screenshots/day4-camera-management.jpg)
 
 ![All cameras reconnecting while the RTSP server is paused](docs/screenshots/day3-outage-reconnecting.jpg)
 
@@ -158,6 +182,8 @@ Environment variables, all optional (put them in `.env`, see `.env.example`):
 | `RTSP_TIMEOUT_S` | `5` | socket I/O timeout inside ffmpeg |
 | `BACKOFF_MAX_S` / `STABLE_AFTER_S` | `10` / `10` | reconnect backoff cap; reset after this long connected |
 | `JPEG_QUALITY` | `5` | grid images, 2 (best) to 31 (smallest) |
+| `ALERT_AFTER_S` | `10` | a stream down this long opens an incident |
+| `ALERT_WEBHOOK_URL` | – | POSTed as JSON when an incident opens or closes |
 | `LOG_LEVEL` | `INFO` | backend log level |
 
 ## Fault injection
@@ -173,14 +199,39 @@ with 8 cameras ([docs/results/chaos.md](docs/results/chaos.md); earlier tuning r
 | `kill -KILL` one ffmpeg (decoder crash) | 0.2 s | 2.5 s |
 | `kill -STOP` one ffmpeg (decoder hang) | 5.3 s | 9.4 s |
 | wrong RTSP path | 0.2 s | stays down: `Server returned 400 Bad Request`, one event |
+| new fps and size while streaming (`make chaos` → `reconfig`) | – | live after 2.6 s and 2.9 s (there and back), always connected |
 
 The slowest recoveries belong to cam03: fall2.mp4 has a keyframe only every 10.4 s, and a
 decoder needs a keyframe to produce its first image.
 
+## Benchmarks
+
+`make bench PROFILE=main CHANNELS=4,8,12,16` and `make bench PROFILE=sub CHANNELS=8,16,24,32`
+(`backend/scripts/bench.py`, run with the backend image in the Compose network): N cameras,
+one WebSocket viewer per camera at 10 fps, 10 s warm-up, 30 s measured. Laptop: Intel
+i7-1165G7 (4 cores, 8 threads), 14.8 GiB RAM, Ubuntu 26.04, Docker 29.10; software decoding.
+
+| Profile | N | ingest fps min | delivered fps avg | latency p50 / p95 | ffmpeg CPU per channel | API process CPU | host CPU | container RAM |
+|---|---|---|---|---|---|---|---|---|
+| 1080p, 12–21 Mbit/s | 4 | 10.0 | 10.0 | 2 / 2 ms | 29 % | 7 % | 22 % | 404 MiB |
+| | 8 | 10.0 | 9.9 | 2 / 4 ms | 34 % | 18 % | 46 % | 633 MiB |
+| | 12 | 9.9 | 9.8 | 2 / 6 ms | 38 % | 28 % | 74 % | 879 MiB |
+| | **16** | **7.5** | **6.3** | **27 / 116 ms** | 41 % | 28 % | **100 %** | 1244 MiB |
+| 640×360, 0.8 Mbit/s | 8 | 10.0 | 10.0 | 3 / 6 ms | 8 % | 23 % | 19 % | 390 MiB |
+| | 16 | 10.0 | 10.0 | 1 / 4 ms | 5 % | 27 % | 21 % | 704 MiB |
+| | 24 | 10.0 | 9.9 | 1 / 3 ms | 4 % | 34 % | 24 % | 1013 MiB |
+| | 32 | 10.0 | 9.9 | 2 / 4 ms | 5 % | 49 % | 34 % | 1313 MiB |
+
+CPU in % of one core, except host CPU (% of all 8 threads). The first limit is CPU decoding:
+16 channels of the original 1080p videos saturate the laptop, and the delivery then degrades
+(fewer images, more latency) without errors or reconnects. Next comes the single API process
+that sends the images (49 % of a core for 320 images/s at 32 channels). Full tables and CSVs:
+[docs/results/](docs/results/).
+
 ## Tests
 
 ```bash
-docker compose exec backend pytest                    # 69 tests, about 20 s
+docker compose exec backend pytest                    # 76 tests, about 30 s
 docker compose exec backend ruff check --no-cache .
 ```
 
@@ -194,7 +245,8 @@ with Alembic) and end-to-end WebSocket tests.
 ```
 docker-compose.yml         rtsp-sim, db, backend
 rtsp-sim/mediamtx.yml      simulator config, generated by scripts/gen_mediamtx.py
-scripts/                   gen_mediamtx.py (simulator config), chaos.py (fault injection)
+scripts/                   gen_mediamtx.py (simulator config), make_substreams.sh,
+                           chaos.py (fault injection), alert_sink.py (webhook receiver)
 backend/
   Dockerfile               Python 3.13 + ffmpeg; runs `alembic upgrade head`, then uvicorn
   requirements*.in/.txt    top-level dependencies / locked versions
@@ -209,7 +261,7 @@ backend/
                            JPEG splitter, backoff
     api/                   cameras, events, system, health routers; live.py (WebSockets)
     static/                web UI: index.html, app.js, style.css
-  scripts/seed.py          registers N simulated cameras through the API
+  scripts/                 seed.py (register cameras), bench.py (benchmark), soak.py (hours-long run)
   tests/
 docs/                      plan, AI usage log, results, screenshots
 ```

@@ -29,6 +29,7 @@ class Sample:
     host_memory_total_bytes: int
     container_memory_used_bytes: int | None
     container_memory_limit_bytes: int | None  # None: no limit
+    api: Usage  # the API process alone: WebSocket fan-out, HTTP, database writes
     backend: Usage  # the API process plus all its ffmpeg children
     processes: dict[int, Usage]  # ffmpeg children by pid
 
@@ -80,6 +81,7 @@ class ResourceMonitor:
             host_memory_total_bytes=memory.total,
             container_memory_used_bytes=read_int(CGROUP_DIR / "memory.current"),
             container_memory_limit_bytes=read_int(CGROUP_DIR / "memory.max"),
+            api=own,
             backend=Usage(
                 own.cpu_percent + sum(u.cpu_percent for u in processes.values()),
                 own.rss_bytes + sum(u.rss_bytes for u in processes.values()),

@@ -12,13 +12,14 @@ import struct
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from app.streaming.worker import CameraWorker
+from app.streaming.worker import CameraWorker, WorkerStopped
 
 # A binary message is FRAME_HEADER + JPEG: seq (uint32) and the time the image came out of
 # ffmpeg (float64, ms since the epoch, from which the browser computes the latency).
 FRAME_HEADER = struct.Struct("<Id")
 MIN_FPS, MAX_FPS = 0.2, 30.0
-WORKER_CHECK_S = 1.0  # how soon a viewer notices that its camera's worker was replaced
+WORKER_CHECK_S = 1.0  # longest wait for an image before checking the camera's worker again
+WORKER_POLL_S = 0.2  # while the camera has no running worker
 
 
 @dataclass
@@ -45,15 +46,17 @@ async def send_frames(
     last_sent = -math.inf  # scheduled (anchored) loop time of the last image sent
     while True:
         current = current_worker()
-        if current is not worker:  # first pass, camera restarted with new settings, or gone
+        if current is not worker:  # first pass, new settings applied, camera disabled
             worker, last_seq = current, 0
-        if worker is None:
-            await asyncio.sleep(WORKER_CHECK_S)
+        if worker is None or worker.stopped:
+            await asyncio.sleep(WORKER_POLL_S)
             continue
         try:
             async with asyncio.timeout(WORKER_CHECK_S):
                 frame = await worker.wait_frame(last_seq)
         except TimeoutError:  # no new image (stream down?): check the worker again
+            continue
+        except WorkerStopped:  # replaced (new settings): move to the new worker right away
             continue
         last_seq = frame.seq
         now = loop.time()

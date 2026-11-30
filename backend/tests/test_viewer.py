@@ -111,6 +111,24 @@ async def test_a_viewer_follows_a_replaced_worker():
     assert [seq for _, seq in sent] == [1, 3]
 
 
+async def test_a_viewer_moves_at_once_when_its_worker_stops():
+    old, new = idle_worker(), idle_worker()
+    current = {"worker": old}
+    sent: list[tuple[float, int]] = []
+    viewer = asyncio.create_task(send_frames(recorder(sent), lambda: current["worker"], Pace(30)))
+    old._publish(JPEG)
+    new._publish(JPEG)
+    await asyncio.sleep(0.1)
+    current["worker"] = new  # what a takeover does, before stopping the old worker
+    switched_at = time.monotonic()
+    await old.stop("replaced by new settings")
+    await asyncio.sleep(0.3)
+    viewer.cancel()
+    await asyncio.gather(viewer, return_exceptions=True)
+    assert len(sent) == 2
+    assert sent[1][0] - switched_at < 0.1  # not after WORKER_CHECK_S (1 s)
+
+
 def test_pace_is_clamped():
     assert Pace(0).fps == 0.2
     assert Pace(500).fps == 30.0

@@ -40,6 +40,7 @@ async def collect_metrics(
         ),
         backend=BackendMetrics(
             cpu_percent=round(sample.backend.cpu_percent, 1),
+            api_cpu_percent=round(sample.api.cpu_percent, 1),
             rss_bytes=sample.backend.rss_bytes,
             ffmpeg_processes=len(sample.processes),
         ),

@@ -24,6 +24,7 @@
       <button id="prev" type="button" aria-label="Previous page">‹</button>
       <span id="page">1 / 1</span>
       <button id="next" type="button" aria-label="Next page">›</button>
+      <button id="manage-open" type="button">Cameras</button>
       <a href="/docs" target="_blank" rel="noopener">API</a>
     </div>
   </header>
@@ -41,6 +42,31 @@
   </main>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <dialog id="manage" class="manage" aria-labelledby="manage-title">
+    <form method="dialog" class="manage-head">
+      <h2 id="manage-title">Cameras</h2>
+      <button aria-label="Close">✕</button>
+    </form>
+    <p id="manage-error" class="manage-error" role="alert" hidden></p>
+    <table>
+      <thead>
+        <tr><th>Name</th><th>RTSP URL</th><th>Size</th><th>FPS</th><th>On</th><th>State</th><th></th></tr>
+      </thead>
+      <tbody id="manage-rows"></tbody>
+      <tfoot>
+        <tr id="manage-new">
+          <td><input name="name" placeholder="name" required></td>
+          <td><input name="rtsp_url" placeholder="rtsp://user:password@host:554/path" required></td>
+          <td class="size"></td>
+          <td><input name="fps" type="number" min="1" max="30" value="10"></td>
+          <td></td>
+          <td></td>
+          <td><button type="button" id="manage-add">Add</button></td>
+        </tr>
+      </tfoot>
+    </table>
+  </dialog>
 
   <template id="tile-template">
     <article class="tile" data-state="connecting">

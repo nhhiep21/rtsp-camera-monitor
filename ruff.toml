@@ -1,0 +1,2 @@
+# Lint settings for the scripts outside backend/: the same rules as the backend.
+extend = "backend/pyproject.toml"

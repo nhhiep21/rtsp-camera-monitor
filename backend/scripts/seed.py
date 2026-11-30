@@ -40,12 +40,15 @@ def main() -> int:
     parser.add_argument("--count", type=int, default=4)
     parser.add_argument("--start", type=int, default=1, help="number of the first camera")
     parser.add_argument("--fps", type=int, default=10)
+    parser.add_argument("--suffix", default="",
+                        help='"_sub" for the 640x360 sub-streams (scripts/make_substreams.sh)')
     args = parser.parse_args()
 
     failed = 0
     for n in range(args.start, args.start + args.count):
         name = f"cam{n:02d}"
-        payload = {"name": name, "rtsp_url": f"{args.rtsp_base}/{name}", "fps": args.fps}
+        url = f"{args.rtsp_base}/{name}{args.suffix}"
+        payload = {"name": name, "rtsp_url": url, "fps": args.fps}
         code, body = post_json(f"{args.api}/api/cameras", payload)
         if code == 201:
             print(f"created  {name}  id={body['id']}  {body['rtsp_url']}")
