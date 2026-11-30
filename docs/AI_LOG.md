@@ -260,3 +260,71 @@ management screen, live reconfiguration, alerts/webhook, 32 channels, benchmarks
 compare `docs/results/bench-*.md` with the README table; read `_take_over` in supervisor.py._
 
 **Changed / decided:** _TODO._
+
+---
+
+## #6 — 2026-11-30 — Commit of day 4; day 5: report, chart, references, demo script
+
+**Prompt (Vietnamese):** "OK" to "commit day 4 (all but `soak.csv`, which is still being
+written), push `feat/day4-ops-scale`, then day 5: soak analysis, the English report (at most 2
+pages) with charts, the AI retrospective and references, a demo video script, and a run from a
+fresh clone to check that the setup reproduces".
+
+**What the AI did:**
+- Committed day 4 as four commits and pushed `feat/day4-ops-scale`.
+- Day 5 on `feat/day5-report`: `scripts/plot_results.py` (the benchmark chart: three panels side
+  by side instead of one chart with two y-axes), `docs/architecture.svg` (drawn as SVG by hand),
+  `docs/REPORT.md` and `scripts/build_report.py` (Markdown → HTML → PDF in headless Chrome),
+  `scripts/analyze_soak.py` (soak summary from the CSV and the event log), `docs/REFERENCES.md`,
+  `docs/DEMO.md`, the document links in the README.
+- **The report and `docs/AI_RETROSPECTIVE.md` are AI drafts.** The report's figures come from
+  docs/results/ and the earlier entries; the retrospective has to be rewritten by me.
+
+**Agent checks:**
+- `pdfinfo`: the report is 2 A4 pages. Both pages were rendered to images and looked at, with
+  zoomed crops of the diagram and the chart (no overlapping labels, no overflow).
+- The chart colours passed the palette validator of the dataviz skill (colour-blind separation,
+  contrast on the chart background).
+- Every reference URL answered HTTP 200 on 2026-11-30, and the statement each one is cited for
+  was found on the page: MDN's "6 parallel connections", FFmpeg's "socket TCP I/O timeout in
+  microseconds", Starlette's "The TestClient is built on httpx2", the 20 s no-frames check of
+  Frigate's `CameraWatchdog` (moved to `frigate/video/ffmpeg.py`; the first URL tried was a
+  404). `www.starlette.io` no longer resolves; the docs are at `starlette.dev`.
+- The references and the demo script were checked against the code: the advisory lock,
+  `memory.current`, the MediaMTX keys, the compose options, the event messages the UI shows. An
+  RTSP URL with a user and a password plays from rtsp-sim (ffprobe).
+
+**Problems found and how they were fixed:**
+1. The soak run did not do what its description said. `soak.py` gave camera `ids[tick % 32]`
+   fps 8 on odd ticks and 10 on even ones; with 32 cameras a camera always gets the same
+   value, so after 16 real changes (the first 5.3 h) every "change" repeats the current fps
+   and nothing happens. Found while trying the analysis script (`scripts/analyze_soak.py`) on
+   the first 33 minutes: the second change had left no event. Fixed (each change flips the
+   camera's current fps); the backend image was rebuilt and the run restarted at 16:21, after
+   36 minutes. The first run's events also showed two fps changes of cam01 (10 → 5 → 10 at
+   15:51) that came from outside the run, not from the AI's commands; the analysis script now
+   compares the changes in the event log with the ones the run printed.
+2. For the browser's CPU, the AI first meant to reuse an observation from day 4: my own Chrome
+   at about 75 % of a core, which it had guessed came from the 32-tile grid. It measured
+   instead: headless Chrome showing 32 tiles takes 1.9 cores (it draws without a GPU). The
+   report gives that figure and says how it was obtained.
+3. The demo script first said that 32 channels take "a third of the CPU" while pointing at the
+   header. That figure comes from the benchmark (viewers in Python); the header's CPU also
+   counts the browser drawing 32 tiles. The script now points at the "Backend" figure.
+4. Chrome aborted while printing the PDF. Its log: `FATAL ... process_singleton_posix.cc:315
+   Socket path too long: <TMPDIR>/com.google.Chrome.XXXXXX/SingletonSocket`. The session's
+   TMPDIR is 106 characters long, and a UNIX socket path is limited to 107 bytes; the build
+   script now starts Chrome without TMPDIR (exit 134 with it, 0 without).
+5. Chart and diagram: an annotation collided with a data label, and the "RTSP / TCP" label sat
+   next to the wrong arrow. Both found by looking at the rendered image.
+6. `docker ps` shows the soak container as unhealthy: `docker compose run` gives it the
+   backend's healthcheck, which polls an API that this container does not run. Harmless; noted
+   in `soak.py`.
+
+**Not done yet:** soak analysis (the run ends on 2026-12-01 around 04:25); the check from a fresh
+clone (it needs the ports and the CPU that the soak run uses); the demo video; VAAPI.
+
+**My review:** _TODO — read REPORT.pdf against docs/results/; rewrite AI_RETROSPECTIVE.md in my
+own words; open some references and check the cited statements; record the demo._
+
+**Changed / decided:** _TODO._
