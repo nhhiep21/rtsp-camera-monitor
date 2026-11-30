@@ -12,7 +12,7 @@
 | 2 | T3 01/12 | Ingest worker, watchdog, reconnect, status | ✅ xong sớm (30/11), PR #2: 8 kênh 10 fps, 60 test, chaos test 5 kịch bản |
 | 3 | T4 02/12 | Đưa stream lên web + Grid UI | ✅ xong sớm (30/11), PR #3: grid trong Chrome thật, FPS từng ô, độ trễ 2–10 ms, 69 test |
 | 4 | T5 03/12 | Bonus, 32 kênh, benchmark, soak | ✅ xong sớm (30/11): make-before-break, cảnh báo + webhook, màn hình quản lý, 32 kênh, benchmark, soak 12 h đang chạy; VAAPI chưa làm |
-| 5 | T6 04/12 | Đo lường, tài liệu, demo, nộp | ☐ |
+| 5 | T6 04/12 | Đo lường, tài liệu, demo, nộp | ◐ đang làm (30/11): report 2 trang + biểu đồ, references, kịch bản demo, AI log #6, nháp retrospective; còn: phân tích soak (~04:25 01/12), clone sạch, video, tag |
 
 Dự phòng 05–07/12 (hạn 7 ngày): chỉ dùng lượt nộp lại duy nhất khi phát hiện lỗi tái lập.
 
@@ -116,11 +116,11 @@ videos/*.mp4 ─► [rtsp-sim] MediaMTX + ffmpeg (-re -stream_loop -1 -c copy, o
 - [x] Soak 12 h (`backend/scripts/soak.py`, container `soak`, 32 kênh sub, người xem 5 fps, đổi fps 10 phút/lần, tắt-bật camera 30 phút/lần) → `docs/results/soak.csv`, phân tích Ngày 5
 - **DoD:** 32 kênh hiển thị; có CSV ✅ (biểu đồ: Ngày 5); soak đang chạy ✅
 
-### Ngày 5 (04/12) — Đo lường, tài liệu, demo, tái lập, nộp
-- [ ] Phân tích soak: độ dốc RSS (MB/h), số reconnect = số lỗi đã bơm, không kênh nào kẹt
+### Ngày 5 (04/12 → bắt đầu 30/11) — Đo lường, tài liệu, demo, tái lập, nộp
+- [ ] Phân tích soak: `scripts/analyze_soak.py` → `docs/results/soak.md` (xu hướng RAM MiB/h sau giờ đầu; mọi lần đổi fps đều liền mạch; mọi lần tắt-bật đều lên lại; không có sự cố ngoài kế hoạch) + câu trong report. Soak **chạy lại 16:21 30/11** (bản đầu chỉ đổi fps thật 16 lần rồi lặp lại giá trị cũ) → xong ~04:25 01/12
 - [ ] *(Tuỳ chọn)* glass-to-glass: kênh đồng hồ (`testsrc2` + drawtext `%T.%3N`, chạy bằng image backend vì có font; verify `%3N` trên FFmpeg của container) → 10 ảnh chụp, mean/p95
-- [ ] Report (EN, ≤ 2 trang), README, AI log, AI retrospective (300–500 từ), references (URL + ngày truy cập)
-- [ ] Video demo 3–5 phút
+- [x] Report EN 2 trang A4 (`docs/REPORT.md` → `scripts/build_report.py` → `docs/REPORT.pdf`), biểu đồ benchmark (`scripts/plot_results.py`), sơ đồ kiến trúc; README (mục Documents); AI log #6; references (29 nguồn, kiểm bằng curl 30/11); nháp AI retrospective (481 từ — **phải tự viết lại**)
+- [ ] Video demo 3–5 phút — kịch bản: `docs/DEMO.md`
 - [ ] Clone sạch → `docker compose down -v` → làm đúng theo README → sửa chỗ thiếu → tag `v1.0` → nộp
 
 ## 4. Đặc tả kỹ thuật
