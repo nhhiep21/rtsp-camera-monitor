@@ -340,6 +340,114 @@ function connectStatus() {
   };
 }
 
+// --- camera management (the REST API behind a small table) ---------------------------
+
+const SIZES = [[320, 180], [640, 360], [960, 540], [1280, 720], [1920, 1080]];
+
+async function api(method, path, body) {
+  const response = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const { detail } = await response.json().catch(() => ({}));
+    const text = Array.isArray(detail) // a 422 lists the invalid fields
+      ? detail.map((d) => `${d.loc.slice(1).join(".")}: ${d.msg}`).join("; ")
+      : detail;
+    throw new Error(text || `${response.status} ${response.statusText}`);
+  }
+  return response.status === 204 ? null : response.json();
+}
+
+function input(name, value, attributes = {}) {
+  const el = Object.assign(document.createElement("input"), { name, ...attributes });
+  if (attributes.type === "checkbox") el.checked = value;
+  else el.value = value ?? "";
+  return el;
+}
+
+function sizeSelect(width = 640, height = 360) {
+  const select = element("select", "size");
+  const sizes = SIZES.some(([w, h]) => w === width && h === height)
+    ? SIZES : [...SIZES, [width, height]];
+  select.append(...sizes.map(([w, h]) => new Option(`${w} × ${h}`, `${w}x${h}`)));
+  select.value = `${width}x${height}`;
+  return select;
+}
+
+function readSize(select) {
+  const [width, height] = select.value.split("x").map(Number);
+  return { width, height };
+}
+
+// The API masks passwords (user:***@host). Such a URL is not put in the field, or saving an
+// edited path would store "***" as the password: the field stays empty unless replaced.
+function cameraRow(camera) {
+  const masked = camera.rtsp_url.includes(":***@");
+  const fields = {
+    name: input("name", camera.name),
+    rtsp_url: input("rtsp_url", masked ? "" : camera.rtsp_url,
+      masked ? { placeholder: `${camera.rtsp_url} (type a new URL to replace)` } : {}),
+    size: sizeSelect(camera.width, camera.height),
+    fps: input("fps", camera.fps, { type: "number", min: 1, max: 30 }),
+    enabled: input("enabled", camera.enabled, { type: "checkbox" }),
+  };
+  const save = element("button", null, "Save");
+  const remove = element("button", null, "Delete");
+  save.type = remove.type = "button";
+  save.addEventListener("click", () => manage(async () => {
+    const changes = {};
+    if (fields.name.value !== camera.name) changes.name = fields.name.value;
+    const url = fields.rtsp_url.value.trim();
+    if (url && url !== camera.rtsp_url) changes.rtsp_url = url;
+    const { width, height } = readSize(fields.size);
+    if (width !== camera.width || height !== camera.height) Object.assign(changes, { width, height });
+    if (Number(fields.fps.value) !== camera.fps) changes.fps = Number(fields.fps.value);
+    if (fields.enabled.checked !== camera.enabled) changes.enabled = fields.enabled.checked;
+    if (Object.keys(changes).length) await api("PATCH", `/api/cameras/${camera.id}`, changes);
+  }));
+  remove.addEventListener("click", () => manage(async () => {
+    if (confirm(`Delete ${camera.name}? Its event history is kept.`)) {
+      await api("DELETE", `/api/cameras/${camera.id}`);
+    }
+  }));
+  const cells = [fields.name, fields.rtsp_url, fields.size, fields.fps, fields.enabled,
+    camera.status?.state ?? "–", element("span", null, save, " ", remove)];
+  return element("tr", null, ...cells.map((cell) => element("td", null, cell)));
+}
+
+// Run a change, show its error if any, then reload the table (the grid follows by itself).
+async function manage(change) {
+  const error = $("#manage-error");
+  error.hidden = true;
+  try {
+    await change();
+  } catch (problem) {
+    error.textContent = problem.message;
+    error.hidden = false;
+  }
+  const cameras = await api("GET", "/api/cameras");
+  $("#manage-rows").replaceChildren(...cameras.map(cameraRow));
+}
+
+const newRow = $("#manage-new");
+newRow.querySelector(".size").append(sizeSelect());
+$("#manage-add").addEventListener("click", () => manage(async () => {
+  const field = (name) => newRow.querySelector(`[name="${name}"]`);
+  await api("POST", "/api/cameras", {
+    name: field("name").value.trim(),
+    rtsp_url: field("rtsp_url").value.trim(),
+    fps: Number(field("fps").value),
+    ...readSize(newRow.querySelector(".size select")),
+  });
+  field("name").value = field("rtsp_url").value = "";
+}));
+$("#manage-open").addEventListener("click", () => {
+  manage(async () => {}); // load the table
+  $("#manage").showModal();
+});
+
 $("#layout").value = String(ui.layout);
 $("#layout").addEventListener("change", (event) => {
   ui.layout = Number(event.target.value);
