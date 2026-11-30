@@ -152,7 +152,47 @@ SCENARIOS: dict[str, tuple[str, Callable[[], dict]]] = {
     "kill": ("decoder crash: `kill -KILL` one ffmpeg", lambda: signal_decoder("KILL")),
     "freeze": ("decoder hang: `kill -STOP` one ffmpeg", lambda: signal_decoder("STOP")),
     "bad-url": ("wrong RTSP path registered", bad_url),
+    "reconfig": ("new fps and size while streaming: `PATCH /api/cameras/{id}`",
+                 lambda: reconfigure()),
 }
+
+
+def last_event_id(camera_id: int) -> int:
+    events = api("GET", f"/api/cameras/{camera_id}/events?limit=1")
+    return events[0]["id"] if events else 0
+
+
+def wait_applied(camera_id: int, after_id: int, states: set[str]) -> dict:
+    """Poll until a CONFIG_APPLIED newer than after_id; collect the states seen meanwhile."""
+    started = time.monotonic()
+    while time.monotonic() - started < TIMEOUT_S:
+        states.add(state(cameras()[camera_id]))
+        for event in api("GET", f"/api/cameras/{camera_id}/events?limit=5"):
+            if event["type"] == "CONFIG_APPLIED" and event["id"] > after_id:
+                return event
+        time.sleep(POLL_S)
+    raise TimeoutError("the new settings were not applied")
+
+
+def reconfigure() -> dict:
+    """Change the fps and output size of a streaming camera, then change them back; the
+    stream must stay connected (make-before-break)."""
+    before = require_connected()
+    target = min(before)
+    original = {key: before[target][key] for key in ("fps", "width", "height")}
+    changed = {"fps": 5, "width": 960, "height": 540} if original["fps"] != 5 else {
+        "fps": 10, "width": 640, "height": 360}
+    states: set[str] = set()
+    applied = []
+    for settings in (changed, original):
+        after_id = last_event_id(target)
+        api("PATCH", f"/api/cameras/{target}", settings)
+        applied.append(wait_applied(target, after_id, states))
+    took = " / ".join(f"{event['data']['took_s']:.1f} s" for event in applied)
+    seamless = all(event["data"]["seamless"] for event in applied)
+    return {"cameras": 1, "detected": "n/a", "recovered": f"live after {took} (there and back)",
+            "reconnects": reconnects(before, [target]),
+            "error": f"states seen: {', '.join(sorted(states))}; seamless: {seamless}"}
 
 
 def main() -> None:
