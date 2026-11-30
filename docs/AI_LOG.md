@@ -145,3 +145,60 @@ stack for me, then continue with day 2).
 diagram in the README; run `make chaos` and compare with docs/results/chaos.md._
 
 **Changed / decided:** _TODO._
+
+---
+
+## #4 — 2026-11-30 — Commit of day 2; day 3: WebSocket streaming and the web grid
+
+**Prompt (Vietnamese):** "OK" to "commit day 2, push it to `feat/day2-ingest` for a PR like
+last time, then start day 3 (WebSocket + grid UI)".
+
+**What the AI did:**
+- Committed day 2 as four commits (streaming core, API, fault injection, docs), ran the tests
+  on the first commit alone in a temporary worktree (57 passed), pushed `feat/day2-ingest`.
+- Wrote day 3 on `feat/day3-web-grid`: `app/streaming/viewer.py` (per-viewer pacing),
+  `app/api/live.py` (`/ws/cameras/{id}/stream`, `/ws/status`), an event subscription in the
+  supervisor, the static UI (`index.html`, `app.js`, `style.css`), 9 new tests.
+- Checked it against the running stack with Python WebSocket clients, then in headless Chrome
+  driven through the DevTools Protocol (a Node 22 script in the session scratchpad): overlays
+  read from the page, a tile switched to 2 fps through its selector, `rtsp-sim` paused and
+  resumed, screenshots taken (now in docs/screenshots/).
+
+**Agent checks:**
+- 69 tests pass locally and in the container; the viewer and WebSocket tests 8 times in a row.
+- Two viewers of one camera at 2 and 10 fps receive 1.99 and 9.95 fps; that camera's ffmpeg CPU
+  does not change (images are encoded once). 8 viewers at 10 fps: 9.8–10 fps each, latency
+  p50 2–4 ms, p95 ≤ 10 ms; the backend process spends about 15 % of a core sending them.
+- In Chrome: 8 live tiles, 3–10 ms from ffmpeg to the screen; with `rtsp-sim` paused all tiles
+  turn "Reconnecting" with the reason, and they are all back about 13 s after the resume.
+
+**Problems found and how they were fixed:**
+1. The first pacing loop (wait for the viewer's turn, then send the newest image) kept each
+   viewer's own rhythm, so every viewer had a constant extra latency between 21 and 83 ms (up to
+   one camera frame), depending on when it connected. Found from the per-viewer measurements.
+   Now an image is sent the moment ffmpeg produces it and slower viewers skip images.
+2. The first fix reset the schedule on every late image, which made the next on-time image look
+   early: viewers at the camera's rate dropped to 8.9 fps. Then the first image of a session
+   came with a second one 34 ms later (a burst). Final rule: an anchored schedule, restarted only
+   after a gap of more than one period, with half a camera frame of tolerance.
+3. A rate change waited for the slot planned with the old rate (up to 1 s at 1 fps); the due
+   time is now computed from the current rate on every image. Found by a failing test.
+4. A WebSocket test failed about one run in three with `CancelledError`. Starlette's TestClient
+   cancels the handler right after the disconnect, while the handler was still cleaning up
+   plain asyncio tasks (one of them in a database query); anyio's repeated cancellation then
+   hit the TestClient's own task. The handler now uses an anyio task group, as Starlette does
+   itself: 8 of 8 runs pass.
+5. Starlette 1.10 warns that `TestClient` with `httpx` is deprecated in favour of `httpx2`.
+   Checked on PyPI (same author as httpx, repository under the pydantic organisation, the
+   name Starlette's message gives); it has the same `AsyncClient` / `ASGITransport` API, so the
+   tests use it instead of httpx.
+6. UI: when the server went down, 8 identical toasts covered the event list. They are now
+   merged per message ("cam05, cam08, cam07 and 5 more: ..."). The tiles kept showing the
+   last latency while no image arrived; they show "–" now.
+
+**Not verified yet:** a real (non-headless) browser on another machine; 32 tiles at once (day 4).
+
+**My review:** _TODO — open http://localhost:8000, change a tile's FPS, run `make chaos` while
+watching the grid; read `send_frames` in viewer.py._
+
+**Changed / decided:** _TODO._

@@ -9,8 +9,8 @@
 | Ngày | Ngày tháng | Mục tiêu | Trạng thái |
 |---|---|---|---|
 | 1 | T2 30/11 | RTSP giả lập, DB, CRUD API | ✅ PR #1 đã merge; stack Docker chạy, 29 test xanh trong container |
-| 2 | T3 01/12 | Ingest worker, watchdog, reconnect, status | ✅ xong sớm (30/11): 8 kênh 10 fps, 60 test, chaos test 5 kịch bản |
-| 3 | T4 02/12 | Đưa stream lên web + Grid UI | ☐ |
+| 2 | T3 01/12 | Ingest worker, watchdog, reconnect, status | ✅ xong sớm (30/11), PR #2: 8 kênh 10 fps, 60 test, chaos test 5 kịch bản |
+| 3 | T4 02/12 | Đưa stream lên web + Grid UI | ✅ xong sớm (30/11): grid trong Chrome thật, FPS từng ô, độ trễ 2–10 ms, 69 test |
 | 4 | T5 03/12 | Bonus, 32 kênh, benchmark, soak | ☐ |
 | 5 | T6 04/12 | Đo lường, tài liệu, demo, nộp | ☐ |
 
@@ -34,6 +34,7 @@ Dự phòng 05–07/12 (hạn 7 ngày): chỉ dùng lượt nộp lại duy nh�
 | Giới hạn kênh (Ngày 1) | 10 POST đồng thời, MAX=3: có advisory lock → đúng 3; bỏ lock → **10** | Giữ `pg_advisory_xact_lock` (test `test_channel_limit_holds_under_concurrent_requests`) |
 | Lỗi thật của FFmpeg 7.1.5 (Ngày 2) | Path sai trên MediaMTX → **400** (không phải 404); server im lặng → dòng cuối "Invalid data", nguyên nhân thật ("Connection timed out") nằm ở dòng trước; DNS → dòng cuối "Input/output error"; server đóng kết nối → exit 0 + dòng thống kê "frame=…" (in cả khi `-nostats`) | Phân loại quét toàn bộ stderr theo thứ tự ưu tiên; test dùng đúng các dòng thật |
 | 8 kênh trong Docker (Ngày 2) | 8/8 CONNECTED, 10.0 fps/kênh; ffmpeg tổng 292% 1 core; host CPU 58% / 8 luồng; RAM container 569 MB (tổng RSS từng process 509 MB với 4 kênh — RSS đếm trùng thư viện dùng chung, cgroup chính xác hơn) | Số liệu cho report |
+| Phát ảnh tới người xem (Ngày 3) | Bản đầu giữ nhịp riêng của người xem → mỗi người một độ trễ cố định 21–83 ms (tới 1 khung hình). Gửi ngay khi có ảnh + lịch neo → **p50 2–4 ms, p95 ≤ 10 ms**; 8 người xem tốn ~15% 1 core Python; CPU ffmpeg không đổi theo số người xem | Số liệu cho report (encode 1 lần, fan-out N lần) |
 | Chaos test (Ngày 2, `docs/results/`) | Phát hiện: stop 0.4 s, pause 5.2 s, kill 0.2 s, freeze 5.3 s. Hồi phục sau tinh chỉnh: stop median 4.1 s, kill 2.5 s, freeze 9.4 s | Tinh chỉnh từ số đo: `STABLE_AFTER_S` 60→10 (kill 19.6→2.4 s), `BACKOFF_MAX_S` 30→10 (stop median 12.2→4.1 s) |
 | Đo latency | drawtext `%{localtime\:%T.%3N}` in đồng hồ ms (FFmpeg 8) | Thí nghiệm glass-to-glass |
 | GPU stats | i915 có `drm-engine-video` trong `/proc/<pid>/fdinfo` (không cần root), 2 video engine | % GPU của các process ffmpeg khi bật VAAPI |
@@ -96,13 +97,13 @@ videos/*.mp4 ─► [rtsp-sim] MediaMTX + ffmpeg (-re -stream_loop -1 -c copy, o
 - [x] `scripts/chaos.py`: 5 kịch bản (stop, pause, kill, freeze, bad-url) → `docs/results/chaos*.md`
 - **DoD:** 8 camera CONNECTED, ingest fps ≈ cấu hình; mọi kịch bản lỗi tự hồi phục; `reconnect_count` + events đúng ✅
 
-### Ngày 3 (02/12) — Stream lên web + Grid UI
-- [ ] WS stream (vòng subscriber ở mục 4), nhận `{"fps": N}`, dọn task khi đóng
-- [ ] WS status: snapshot 1 Hz + push event ngay
-- [ ] UI vanilla JS (không build step): layout 2×2/3×3/4×4/6×6 + phân trang; `<img>` + blob URL (**`URL.revokeObjectURL`** để không leak) hoặc canvas + `createImageBitmap`; overlay tên, badge xanh/đỏ/vàng, fps in/out, latency, uptime, reconnects, CPU ffmpeg; dropdown FPS (localStorage); WS tự reconnect; dừng khi tab ẩn
-- [ ] Header CPU/RAM/GPU/số kênh; panel event + toast
-- [ ] Verify: cùng camera, ô A 2 fps / ô B 15 fps → fps out đúng từng ô, CPU server không đổi
-- **DoD:** 4+ ô live; đổi FPS từng ô; stop rtsp-sim → badge đổi ≤ 6 s rồi tự xanh
+### Ngày 3 (02/12 → làm xong 30/11) — Stream lên web + Grid UI
+- [x] WS stream (`app/streaming/viewer.py` + `app/api/live.py`): ảnh gửi **ngay khi ffmpeg ra ảnh**, người xem chậm hơn camera bỏ bớt ảnh (lịch gửi neo + nửa khung hình dung sai), người xem nghẽn nhận ảnh mới nhất, `{"fps": N}` có hiệu lực ngay ảnh kế tiếp, theo kịp worker bị thay; đóng 4404 khi camera không tồn tại
+- [x] WS status: snapshot 1 Hz (cameras + metrics + `server_time`) + event đẩy ngay (supervisor có `subscribe()`); anyio task group cho mỗi kết nối
+- [x] UI vanilla JS: layout 1×1…6×6 + phân trang; canvas + `createImageBitmap`, chỉ vẽ ảnh mới nhất; overlay tên, badge, in/out fps, latency (bù lệch đồng hồ), uptime, reconnects, CPU ffmpeg, lý do + đếm ngược retry; FPS từng ô (localStorage); WS tự reconnect; đóng stream khi tab ẩn; container query cho ô nhỏ
+- [x] Header CPU/RAM/container/GPU/số kênh; panel event + toast **gộp theo nội dung** (sập cả server = 1 cảnh báo, không phải 8)
+- [x] Verify: 2 người xem cùng camera 2 fps / 10 fps → nhận 1.99 / 9.95 fps, CPU ffmpeg không đổi; 8 người xem → 9.8–10 fps, p50 2–4 ms; Chrome headless (DevTools Protocol): pause rtsp-sim → cả 8 ô "Reconnecting" + 1 toast, unpause → xanh lại sau ~13 s (ảnh trong `docs/screenshots/`)
+- **DoD:** 4+ ô live; đổi FPS từng ô; stop rtsp-sim → badge đổi ≤ 6 s rồi tự xanh ✅
 
 ### Ngày 4 (03/12) — Bonus + 32 kênh + công cụ đo
 - [ ] UI quản lý camera (bảng + form thêm/sửa/xoá/bật-tắt)
@@ -157,19 +158,19 @@ CONNECTING ─frame đầu─► CONNECTED ─(không frame > 5s | ffmpeg exit)�
 (mọi trạng thái) ─enabled=false / DELETE─► STOPPED
 ```
 
-**WS protocol**: server → client `struct.pack("<IdI", seq, ts_ms, camera_id)` (16 byte) + JPEG; client → server `{"fps": 5}`; latency = `Date.now() − ts_ms` sau khi vẽ.
+**WS protocol** (✅ Ngày 3): server → client `struct.pack("<Id", seq, ts_ms)` (12 byte) + JPEG; client → server `{"fps": 5}`; latency = `Date.now() + clock_offset − ts_ms` sau khi vẽ (clock_offset từ `server_time` của `/ws/status`).
+
+Vòng gửi cho một người xem (`app/streaming/viewer.py`, bản cuối sau khi đo):
 ```python
-async def pump(ws, worker, sub):                 # sub.period do task nhận message cập nhật
-    last_seq, next_t = -1, time.monotonic()
-    while True:
-        await worker.wait_newer(last_seq)        # asyncio.Condition, không queue
-        if (d := next_t - time.monotonic()) > 0:
-            await asyncio.sleep(d)               # throttle theo FPS của ô
-        f = worker.latest                        # latest-frame-wins
-        await ws.send_bytes(HDR.pack(f.seq, f.ts_ms, worker.id) + f.jpeg)
-        last_seq = f.seq
-        next_t = max(next_t + sub.period, time.monotonic())
+frame = await worker.wait_frame(last_seq)        # đánh thức khi ffmpeg ra ảnh mới (không queue)
+period = 1 / pace.fps                            # đọc mỗi lần: đổi FPS có hiệu lực ngay
+due = last_sent + period
+if now + 0.5 / camera_fps < due:                 # sớm quá với người xem này → bỏ ảnh
+    continue
+await send(header + frame.jpeg)                  # gửi ngay khi có ảnh: không cộng thêm độ trễ
+last_sent = due if now - due < period else now   # lịch neo; sau khoảng trống thì bắt đầu lại
 ```
+Bản đầu (ngủ tới lượt rồi lấy ảnh mới nhất) giữ nhịp riêng của người xem → độ trễ cố định 21–83 ms tuỳ thời điểm kết nối; bản cuối: p50 2–4 ms.
 
 ## 5. Đo lường & kịch bản lỗi
 

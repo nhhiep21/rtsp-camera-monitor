@@ -5,10 +5,13 @@ Cameras are registered through a REST API; the backend ingests their RTSP stream
 them to a web grid with per-tile FPS, per-channel health (connected / disconnected /
 reconnecting), FPS, latency and uptime, plus CPU / GPU / memory usage.
 
-> **Status: day 2 of 5.** Done: RTSP camera simulator, camera CRUD API, stream ingest with
+> **Status: day 3 of 5.** Done: RTSP camera simulator, camera CRUD API, stream ingest with
 > one ffmpeg process per camera, watchdog and automatic reconnect, status and event log,
-> CPU/memory metrics, fault-injection script. Next: WebSocket streaming and the web grid
-> (day 3). Plan: [docs/PLAN.md](docs/PLAN.md).
+> CPU/memory metrics, fault injection, and the web grid with per-tile frame rates over
+> WebSockets. Next: camera management screen, live reconfiguration, 32 channels and
+> benchmarks (day 4). Plan: [docs/PLAN.md](docs/PLAN.md).
+
+![Web grid: 8 cameras, 3 × 3 layout](docs/screenshots/day3-grid-3x3.jpg)
 
 ## Architecture
 
@@ -20,8 +23,11 @@ backend (FastAPI, asyncio, one process)                            │
  │    └─ CameraWorker: ffmpeg (decode → fps → scale → JPEG on stdout), watchdog, backoff
  ├─ StatusWriter: state changes and events → PostgreSQL (queued, never blocks a stream)
  ├─ ResourceMonitor: CPU / memory of host, container, backend and each ffmpeg
- └─ REST API /api/...  ─────────────────────────────────────────► db (PostgreSQL)
-    day 3: WebSocket frames ─► web grid
+ ├─ REST API /api/...  ─────────────────────────────────────────► db (PostgreSQL)
+ └─ WebSockets: /ws/cameras/{id}/stream (JPEG at each tile's rate), /ws/status
+        │
+        ▼
+browser: grid of tiles (static HTML/JS served by the backend, no build step)
 ```
 
 ## Requirements
@@ -42,6 +48,7 @@ docker compose ps                       # db and backend turn "healthy"
 
 # 3. register cameras through the API: their streams start within a second or two
 docker compose exec backend python scripts/seed.py --count 4
+# then open http://localhost:8000 (the web grid)
 curl -s localhost:8000/api/cameras/1/status | python3 -m json.tool
 curl -s -o cam01.jpg localhost:8000/api/cameras/1/snapshot      # latest image
 curl -s localhost:8000/api/system/metrics | python3 -m json.tool
@@ -83,6 +90,36 @@ CONNECTING ─first image─► CONNECTED ─(no image for 5 s | ffmpeg exits)�
   `STREAM_DOWN` (with the reason), `CONNECT_FAILED` (once per distinct error, not per retry),
   `STREAM_STOPPED`, plus the CRUD audit events.
 
+## Web UI
+
+<http://localhost:8000>: a grid of live tiles (1 × 1 to 6 × 6, with pages), one per enabled
+camera. Each tile shows the camera name, its state (Connected, Connecting, Reconnecting,
+Disconnected), the images per second coming out of ffmpeg (`in`) and reaching the browser
+(`out`), the latency, the uptime, the reconnect count and the CPU of its ffmpeg, plus the
+reason and the next retry while the stream is down. A selector sets the frame rate of that
+tile only. The header shows the channels per state and the CPU / RAM / GPU usage; the side
+panel lists events as they happen, and a stream that drops or comes back raises a toast
+(one toast per message, so a server outage reads as one alert, not eight).
+
+- **One WebSocket per tile** (`/ws/cameras/{id}/stream?fps=N`), not MJPEG over HTTP: browsers
+  open about 6 HTTP/1.1 connections per host, so a grid of `<img>` streams stalls past 6 tiles.
+- **Encoded once, sent many times**: every viewer of a camera shares the JPEG images its
+  ffmpeg already produced. An image goes out as soon as ffmpeg produces it; a viewer slower
+  than the camera skips images, a viewer that cannot keep up gets the newest image when it is
+  ready again (nothing queues up). `{"fps": n}` on the socket changes the rate at once.
+- **Latency** = time the image is drawn on the canvas − time it came out of ffmpeg (sent in a
+  12-byte header with each image), with the browser's clock corrected from the server time in
+  `/ws/status`. Images are decoded with `createImageBitmap`, and only the newest is drawn.
+- A hidden tab closes every stream; tiles reconnect on their own.
+
+![All cameras reconnecting while the RTSP server is paused](docs/screenshots/day3-outage-reconnecting.jpg)
+
+Measured with 8 cameras (Python clients, `/ws/cameras/{id}/stream`): two viewers of one camera
+at 2 and 10 fps receive 1.99 and 9.95 images per second while that camera's ffmpeg CPU stays
+the same; 8 viewers at 10 fps receive 9.8–10 fps each with a latency of 2–4 ms (p50) and at
+most 10 ms (p95), for about 15 % of a core in the backend process. In headless Chrome the
+tiles show 3–10 ms from ffmpeg to the screen.
+
 ## REST API
 
 | Method | Path | Description |
@@ -98,6 +135,8 @@ CONNECTING ─first image─► CONNECTED ─(no image for 5 s | ffmpeg exits)�
 | GET | `/api/cameras/{id}/events` | events of one camera |
 | GET | `/api/system/metrics` | CPU and memory of the host, the container, the backend and ffmpeg |
 | GET | `/api/health` | readiness: API and database |
+| WS | `/ws/cameras/{id}/stream?fps=N` | binary: 12-byte header (seq `uint32`, timestamp ms `float64`, little-endian) + JPEG; send `{"fps": n}` to change the rate; closed with 4404 for an unknown camera |
+| WS | `/ws/status` | JSON: `{"type": "status", "cameras": [...], "system": {...}, "server_time": ms}` every second, `{"type": "event", "event": {...}}` as events happen |
 
 Validation: `rtsp://` or `rtsps://` URL with a host; `fps` 1–30; `width` 160–1920 and
 `height` 90–1080, even numbers (output size of the grid stream); unknown fields are rejected
@@ -141,13 +180,14 @@ decoder needs a keyframe to produce its first image.
 ## Tests
 
 ```bash
-docker compose exec backend pytest                    # 60 tests, about 10 s
+docker compose exec backend pytest                    # 69 tests, about 20 s
 docker compose exec backend ruff check --no-cache .
 ```
 
-Unit tests (JPEG splitter, backoff, ffmpeg command and error parsing with real FFmpeg output),
-worker tests with real ffmpeg processes (test pattern source, process exit, frozen process,
-no image), supervisor tests and API tests against PostgreSQL (migrated with Alembic).
+Unit tests (JPEG splitter, backoff, ffmpeg command and error parsing with real FFmpeg output,
+per-viewer pacing), worker tests with real ffmpeg processes (test pattern source, process
+exit, frozen process, no image), supervisor tests, API tests against PostgreSQL (migrated
+with Alembic) and end-to-end WebSocket tests.
 
 ## Project layout
 
@@ -165,11 +205,13 @@ backend/
     models.py              cameras, camera_status, camera_events
     schemas.py             request / response models
     metrics.py             ResourceMonitor (psutil, cgroup)
-    streaming/             supervisor, worker, writer, ffmpeg command, JPEG splitter, backoff
-    api/                   cameras, events, system, health routers
+    streaming/             supervisor, worker, writer, viewer pacing, ffmpeg command,
+                           JPEG splitter, backoff
+    api/                   cameras, events, system, health routers; live.py (WebSockets)
+    static/                web UI: index.html, app.js, style.css
   scripts/seed.py          registers N simulated cameras through the API
   tests/
-docs/                      plan, AI usage log, results
+docs/                      plan, AI usage log, results, screenshots
 ```
 
 ## Troubleshooting
