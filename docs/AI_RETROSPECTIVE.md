@@ -9,12 +9,12 @@ lines of backend Python, 760 lines of browser code, 1,100 lines of tests and 800
 scripts. It also ran and measured that code and drafted the documents. AI_LOG.md records six
 sessions and what was checked in each.
 
-**What worked.** The best results came from measuring before deciding. On day 1, ffprobe found
-the 10.4 s keyframe interval of fall2.mp4, which set the 15 s first-image timeout. FFmpeg's real
-error messages, captured before the parser was written, became its test cases. The
-reconnect backoff limits came from three fault-injection runs, not from a guess. Speed was the
-other gain: the first four days of the plan were done in one calendar day, which left time to
-measure instead of rushing.
+**What worked.** The best results came from measuring before deciding. Before any code was
+written, ffprobe found the 10.4 s keyframe interval of fall2.mp4, which set the 15 s first-image
+timeout. FFmpeg's real error messages, captured before the parser was written, became its test
+cases. The reconnect backoff limits came from three fault-injection runs, not from a guess.
+Speed was the other gain: the system ran end to end early, which left time to measure instead
+of rushing.
 
 **Where it was wrong.** It was wrong in the same confident tone as when it was right:
 
@@ -38,13 +38,12 @@ not once. The charts, the diagram, the UI and this report were rendered and look
 
 **What I would do differently.**
 
-- Build the benchmark harness on day 2, not day 4: the contaminated measurement would have
-  shown up sooner.
+- Build the benchmark harness together with the ingest worker, not near the end: the
+  contaminated measurement would have shown up sooner.
 - Ask for smaller changes, each with a test. The AI writes code faster than I can review it,
   and I must be able to explain every line.
 - Check the company's rules before a cloud AI sees its material: the AI viewed screenshots
   with frames of the sample videos.
 
-**Overall.** The AI made this scope possible in five days, but only with verification as a
-fixed step. The useful question was never "does the code look right?" but "what output proves
+**Overall.** The AI made this scope possible, but only with verification as a fixed step. The useful question was never "does the code look right?" but "what output proves
 it?".

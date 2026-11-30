@@ -89,6 +89,6 @@ the statement it is cited for. Versions are the ones this project uses.
 
 ## Material and tools
 
-- Sample videos: `Video_BE.zip`, provided by ORBRO with the assignment (17 clips in
-  `b1_streaming/`). Company material, not part of this repository.
+- Sample videos: `Video_BE.zip` with the assignment (17 clips in
+  `b1_streaming/`). Company material, not included.
 - AI assistant: Claude Code with Claude Opus 5.5, see [AI_LOG.md](AI_LOG.md).
