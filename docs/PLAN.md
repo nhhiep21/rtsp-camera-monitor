@@ -2,14 +2,14 @@
 
 > Tài liệu làm việc (tiếng Việt). README, report và AI log để nộp viết bằng tiếng Anh.
 > Stack: Python 3.13 · FastAPI · PostgreSQL 17 · Docker Compose · MediaMTX · FFmpeg.
-> Cập nhật lần cuối: 30/11/2026 (cuối Ngày 1).
+> Cập nhật lần cuối: 30/11/2026 (Ngày 2 làm sớm, cùng ngày).
 
 ## Tiến độ
 
 | Ngày | Ngày tháng | Mục tiêu | Trạng thái |
 |---|---|---|---|
-| 1 | T2 30/11 | RTSP giả lập, DB, CRUD API | ✅ code + test xong, đã kiểm chứng ngoài Docker · ⏳ chạy `docker compose up` sau khi có quyền Docker |
-| 2 | T3 01/12 | Ingest worker, watchdog, reconnect, status | ☐ |
+| 1 | T2 30/11 | RTSP giả lập, DB, CRUD API | ✅ PR #1 đã merge; stack Docker chạy, 29 test xanh trong container |
+| 2 | T3 01/12 | Ingest worker, watchdog, reconnect, status | ✅ xong sớm (30/11): 8 kênh 10 fps, 60 test, chaos test 5 kịch bản |
 | 3 | T4 02/12 | Đưa stream lên web + Grid UI | ☐ |
 | 4 | T5 03/12 | Bonus, 32 kênh, benchmark, soak | ☐ |
 | 5 | T6 04/12 | Đo lường, tài liệu, demo, nộp | ☐ |
@@ -23,13 +23,18 @@ Dự phòng 05–07/12 (hạn 7 ngày): chỉ dùng lượt nộp lại duy nh�
 | Máy | i7-1165G7 (4C/8T), RAM 14 GiB, Intel Iris Xe + MX330 (driver `nouveau`, không dùng được) | GPU dùng được = iGPU Intel (VAAPI) → stretch |
 | Docker | 29.10.1 / Compose v5.8.1; user **chưa thuộc group `docker`** | `sudo usermod -aG docker $USER` rồi đăng nhập lại |
 | 17 video B1 | H.264 High; đa số 1080p29.97 **12–21 Mbps**, clip 5–9 s, có audio AAC; GOP 1 s trừ `fall2` ≈ 10.4 s, `lpr` ≈ 4.2 s | Publisher bỏ audio (`-map 0:v:0`) |
-| Chi phí 1 kênh (sofa.mp4 1080p 21 Mbps → fps 10 + scale 640×360 + MJPEG) | **28% 1 core với `-threads 1`**, 53% với threads auto | 1 thread/kênh, song song bằng nhiều process; laptop ~12–16 kênh 1080p gốc → 32 kênh cần sub-stream 360p hoặc VAAPI |
+| Chi phí 1 kênh — **đo lại trong container (Ngày 2), luồng live** | 1080p ~20 Mbps: 35–50% 1 core; 720p60 12 Mbps: 34%; fall2 2.4 Mbps: 13–20%; 800×600 1 Mbps: 8.5% (8 kênh chạy cùng lúc). Tăng theo số kênh song song (44% → 61% khi 2 → 4 decoder) | Chi phí phụ thuộc bitrate + độ phân giải; không ngoại suy tuyến tính được → Ngày 4 phải đo N kênh |
+| `-threads 1` vs auto — **sửa kết luận cũ** | Live (container): 61% vs 65% (gần như như nhau). Con số 28% vs 53% ngày đầu là đo *throughput* file (decode nhanh nhất có thể), không phải luồng live | Vẫn dùng `-threads 1` (không trễ frame-thread, CPU/process dễ đo) nhưng **không** còn lý do "giảm nửa CPU" |
+| FFmpeg trong image | backend: 7.1.5 (Debian trixie); rtsp-sim: 8.1.3 (Alpine) | Thông báo lỗi lấy từ bản 7.1.5 |
 | FFmpeg RTSP | `-timeout` = socket I/O timeout (µs) (`ffmpeg -h demuxer=rtsp`) | `-timeout 5000000` |
 | Frame đầu tiên (Ngày 1) | Kết nối mới: 1.3–2.3 s (GOP 1 s). `fall2`: **10.3 s** (reader lỡ keyframe đầu, chờ keyframe sau). Join giữa chừng `fall2`: 2.9–5.4 s | `FIRST_FRAME_TIMEOUT_S=15` (timeout 5 s sẽ báo lỗi giả) |
 | Điểm nối vòng lặp (Ngày 1) | 3 luồng (có/không B-frame) đều 10.0–10.1 fps, khe lớn nhất 0.16 s trong 40 s | `STALL_TIMEOUT_S=5` không báo động giả |
 | Kích thước JPEG 640×360 q5 (Ngày 1) | 29–32 KiB/frame → 10 fps ≈ 2.5 Mbit/s mỗi ô; 32 ô ≈ 79 Mbit/s mỗi người xem | Số liệu cho phần băng thông trong report |
 | MediaMTX v1.21.4 (Ngày 1) | Bật sẵn server MoQ (tự sinh cert `auto.key`); Control API mặc định chỉ cho localhost | Tắt `moq`, `api`; gây lỗi bằng `docker compose pause/stop` |
 | Giới hạn kênh (Ngày 1) | 10 POST đồng thời, MAX=3: có advisory lock → đúng 3; bỏ lock → **10** | Giữ `pg_advisory_xact_lock` (test `test_channel_limit_holds_under_concurrent_requests`) |
+| Lỗi thật của FFmpeg 7.1.5 (Ngày 2) | Path sai trên MediaMTX → **400** (không phải 404); server im lặng → dòng cuối "Invalid data", nguyên nhân thật ("Connection timed out") nằm ở dòng trước; DNS → dòng cuối "Input/output error"; server đóng kết nối → exit 0 + dòng thống kê "frame=…" (in cả khi `-nostats`) | Phân loại quét toàn bộ stderr theo thứ tự ưu tiên; test dùng đúng các dòng thật |
+| 8 kênh trong Docker (Ngày 2) | 8/8 CONNECTED, 10.0 fps/kênh; ffmpeg tổng 292% 1 core; host CPU 58% / 8 luồng; RAM container 569 MB (tổng RSS từng process 509 MB với 4 kênh — RSS đếm trùng thư viện dùng chung, cgroup chính xác hơn) | Số liệu cho report |
+| Chaos test (Ngày 2, `docs/results/`) | Phát hiện: stop 0.4 s, pause 5.2 s, kill 0.2 s, freeze 5.3 s. Hồi phục sau tinh chỉnh: stop median 4.1 s, kill 2.5 s, freeze 9.4 s | Tinh chỉnh từ số đo: `STABLE_AFTER_S` 60→10 (kill 19.6→2.4 s), `BACKOFF_MAX_S` 30→10 (stop median 12.2→4.1 s) |
 | Đo latency | drawtext `%{localtime\:%T.%3N}` in đồng hồ ms (FFmpeg 8) | Thí nghiệm glass-to-glass |
 | GPU stats | i915 có `drm-engine-video` trong `/proc/<pid>/fdinfo` (không cần root), 2 video engine | % GPU của các process ffmpeg khi bật VAAPI |
 
@@ -69,7 +74,7 @@ videos/*.mp4 ─► [rtsp-sim] MediaMTX + ffmpeg (-re -stream_loop -1 -c copy, o
 ## 3. Kế hoạch theo ngày
 
 ### Ngày 1 (30/11) — Nền móng: RTSP giả lập, DB, CRUD API
-- [ ] `sudo usermod -aG docker $USER` → đăng xuất/đăng nhập → `docker ps` chạy được
+- [x] `sudo usermod -aG docker $USER` (group đã có; shell mới cần đăng nhập lại, tạm dùng `sg docker -c ...`)
 - [ ] Trả lời ORBRO: dự kiến nộp **04/12/2026**
 - [x] Skeleton repo, `.gitignore` (không commit video — tài liệu công ty, 419 MB)
 - [x] `scripts/gen_mediamtx.py` → `rtsp-sim/mediamtx.yml` (cam01..cam32, `runOnDemand`, `moq/api` tắt)
@@ -78,17 +83,18 @@ videos/*.mp4 ─► [rtsp-sim] MediaMTX + ffmpeg (-re -stream_loop -1 -c copy, o
 - [x] Backend: FastAPI app factory + lifespan, pydantic-settings, SQLAlchemy 2.1 async + asyncpg, Alembic migration `0001` (3 bảng, `alembic check` sạch)
 - [x] CRUD API + validation + mask password + audit events + Swagger; `scripts/seed.py`
 - [x] 29 test (pytest + httpx, trên PostgreSQL thật) xanh; ruff sạch
-- [ ] `docker compose up -d --build` → `make seed` → `make test` trong container
-- **DoD:** `docker compose up -d` → 4 luồng RTSP phát được; CRUD qua Swagger; test xanh
+- [x] `docker compose up -d --build` → `make seed` → `make test` trong container (29/29)
+- **DoD:** `docker compose up -d` → 4 luồng RTSP phát được; CRUD qua Swagger; test xanh ✅
 
-### Ngày 2 (01/12) — Lõi ingest: worker, watchdog, reconnect, status *(ngày quan trọng nhất)*
-- [ ] `CameraWorker`: `asyncio.create_subprocess_exec`, `MjpegSplitter` (`FFD8…FFD9`, xử lý frame bị cắt giữa 2 chunk, giới hạn buffer), slot frame + `asyncio.Condition`, FPS meter cửa sổ trượt, stderr ring buffer
-- [ ] State machine + watchdog (tick 1 s): `STALL_TIMEOUT_S=5`, `FIRST_FRAME_TIMEOUT_S=15` (đo: fall2 10.3 s); stop = SIGTERM → 2 s → SIGKILL; backoff `min(30, 2^n)` s + full jitter, reset sau 60 s ổn định; phân loại `last_error` (refused / 404 / 401 / timeout / dữ liệu hỏng)
-- [ ] `StreamSupervisor`: start lệch nhau ~150 ms, `apply()` khi CRUD, reconcile 10 s/lần, graceful shutdown
-- [ ] Ghi DB qua queue + writer task: upsert `camera_status`, insert `camera_events` chỉ khi transition; `last_frame_at` flush 10 s/lần; log JSON (`camera_id`, `state`, `reason`)
-- [ ] API status (gộp vào list/detail + `/api/cameras/{id}/status`); metrics: psutil (CPU/RAM host, memory cgroup, CPU/RSS từng ffmpeg); GPU tạm "N/A (software decode)"
-- [ ] Chạy 6 kịch bản lỗi (mục 5), ghi thời gian phát hiện/hồi phục; unit test splitter/backoff/state machine
-- **DoD:** 8 camera CONNECTED, ingest fps ≈ cấu hình; mọi kịch bản lỗi tự hồi phục; `reconnect_count` + events đúng
+### Ngày 2 (01/12 → làm xong 30/11) — Lõi ingest: worker, watchdog, reconnect, status
+- [x] `CameraWorker` (`app/streaming/worker.py`): `asyncio.create_subprocess_exec`, `MjpegSplitter` (cắt ở mọi vị trí đều đúng), slot frame + `wait_frame()` (event thay thế mỗi frame), `RateMeter` 2 s, đọc stderr liên tục (pipe đầy sẽ chặn ffmpeg)
+- [x] Watchdog = hạn chót của lần đọc tiếp theo, tính từ *frame hoàn chỉnh cuối*: `STALL_TIMEOUT_S=5`, `FIRST_FRAME_TIMEOUT_S=15`; chuyển DISCONNECTED **trước**, rồi mới SIGTERM → 2 s → SIGKILL; backoff full jitter, trần 10 s, reset sau 10 s ổn định (đã tinh chỉnh từ chaos test); `last_error` phân loại `unreachable / timeout / rtsp_error / invalid_data`, "killed by SIGKILL", "end of stream"
+- [x] `StreamSupervisor`: reconcile level-triggered (API gọi `request_reconcile()`, chu kỳ 10 s), start lệch nhau 150 ms, worker chỉ rời dict khi đã dừng xong (sửa lỗi shutdown để lại ffmpeg mồ côi)
+- [x] `StatusWriter`: queue + 1 task, upsert `camera_status` + insert `camera_events` khi đổi trạng thái; `last_frame_at` ghi khi chuyển trạng thái (không flush định kỳ — trạng thái live lấy từ RAM); log dạng `camera=N a -> b: lý do` (không dùng JSON: đủ đọc/grep)
+- [x] API: status trong list/detail + `/status` + `/snapshot` (JPEG) + `/api/system/metrics` (psutil + cgroup; GPU "not used")
+- [x] Test: 60 (unit + ffmpeg thật + supervisor + API), có test hồi quy chứng minh fail trên code cũ
+- [x] `scripts/chaos.py`: 5 kịch bản (stop, pause, kill, freeze, bad-url) → `docs/results/chaos*.md`
+- **DoD:** 8 camera CONNECTED, ingest fps ≈ cấu hình; mọi kịch bản lỗi tự hồi phục; `reconnect_count` + events đúng ✅
 
 ### Ngày 3 (02/12) — Stream lên web + Grid UI
 - [ ] WS stream (vòng subscriber ở mục 4), nhận `{"fps": N}`, dọn task khi đóng
@@ -127,17 +133,18 @@ ffmpeg -hide_banner -loglevel warning -nostdin \
   -c:v mjpeg -q:v 5 -f image2pipe pipe:1
 ```
 
-**API** (✅ = xong Ngày 1)
+**API** (✅ = xong)
 
 | Method | Path | Ghi chú |
 |---|---|---|
-| POST / GET | `/api/cameras` ✅ | tạo (→ start worker từ Ngày 2) / danh sách (+ status live từ Ngày 2) |
-| GET / PATCH / DELETE | `/api/cameras/{id}` ✅ | PATCH → hot-apply (Ngày 4); DELETE → stop worker |
+| POST / GET | `/api/cameras` ✅ | tạo → worker start ngay (reconcile) / danh sách kèm status live |
+| GET / PATCH / DELETE | `/api/cameras/{id}` ✅ | PATCH url/size/fps → restart ffmpeg (Ngày 4: make-before-break); DELETE → stop worker |
 | GET | `/api/events`, `/api/cameras/{id}/events` ✅ | lịch sử, mới nhất trước |
 | GET | `/api/health` ✅ | readiness |
-| GET | `/api/cameras/{id}/status` | state, uptime_s, ingest_fps, last_frame_age_ms, reconnect_count, last_error, cpu% |
-| GET | `/api/system/metrics` | CPU, RAM, GPU |
-| WS | `/ws/cameras/{id}/stream?fps=N`, `/ws/status` | frame; status + alert |
+| GET | `/api/cameras/{id}/status` ✅ | state, uptime_s, ingest_fps, reconnect_count, failed_attempts, next_retry_at, last_error, source_info, process (pid, cpu%, rss) |
+| GET | `/api/cameras/{id}/snapshot` ✅ | JPEG mới nhất (header `X-Frame-Seq`, `X-Frame-Timestamp`) |
+| GET | `/api/system/metrics` ✅ | CPU/RAM host, RAM container (cgroup), backend + ffmpeg, GPU (chưa dùng), số kênh theo state |
+| WS | `/ws/cameras/{id}/stream?fps=N`, `/ws/status` | frame; status + alert (Ngày 3) |
 
 **DB** (✅ migration `0001`): `cameras` (cấu hình mong muốn) · `camera_status` (trạng thái quan sát, FK CASCADE) · `camera_events` (log append-only, **không FK** để lịch sử sống sót khi xoá camera).
 
@@ -181,8 +188,10 @@ Mỗi run: warm-up 30 s, đo 120 s. Ghi: ingest fps từng kênh, fps tới clie
 | 2 | `docker compose pause rtsp-sim` | TCP mở nhưng không data | chỉ watchdog/`-timeout` bắt được — test giá trị nhất |
 | 3 | `kill -9` một ffmpeg trong backend | decoder crash | phát hiện exit ngay, reconnect |
 | 4 | `kill -STOP` một ffmpeg | decoder treo | SIGTERM vô hiệu với process bị STOP → sau 5 s leo thang SIGKILL → restart |
-| 5 | URL `…/notexist` | cấu hình sai | RECONNECTING, `last_error` 404, backoff tăng tới 30 s |
-| 6 | PATCH fps/resolution khi đang xem | hot reconfig | áp dụng < 2 s, không mất hình |
+| 5 | URL `…/notexist` | cấu hình sai | RECONNECTING, `last_error` **400** (MediaMTX), backoff tăng tới trần, 1 event |
+| 6 | PATCH fps/resolution khi đang xem | hot reconfig | áp dụng < 2 s, không mất hình (Ngày 4) |
+
+Kết quả đo thật (1–5): `docs/results/chaos.md` (+ 2 lần chạy trước khi tinh chỉnh). Ghi chú: SIGKILL cũng cần cho ffmpeg đang bị chặn ở thao tác đọc mạng (kịch bản pause: 4/8 process bỏ qua SIGTERM).
 
 ## 6. Nộp bài
 
