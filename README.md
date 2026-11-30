@@ -1,18 +1,17 @@
 # RTSP Camera Monitor
 
-ORBRO backend assignment **B1**: camera management and multi-channel RTSP video monitoring.
+Backend assignment **B1**: camera management and multi-channel RTSP video monitoring.
 Cameras are registered through a REST API; the backend ingests their RTSP streams and serves
 them to a web grid with per-tile FPS, per-channel health (connected / disconnected /
 reconnecting), FPS, latency and uptime, plus CPU / GPU / memory usage.
 
-> **Status: day 5 of 5.** Done: RTSP camera simulator, camera CRUD API and management
-> screen, stream ingest with one ffmpeg process per camera, watchdog and automatic
-> reconnect, settings applied live without interruption, incidents with webhook alerts,
-> the web grid with per-tile frame rates over WebSockets, 32 channels, benchmarks, fault
-> injection, report. Pending: the results of the 12-hour soak test (ends 2026-12-01) and a
-> check from a fresh clone.
+> **Status.** Done: RTSP camera simulator, camera CRUD API and management screen, stream
+> ingest with one ffmpeg process per camera, watchdog and automatic reconnect, settings
+> applied live without interruption, incidents with webhook alerts, the web grid with
+> per-tile frame rates over WebSockets, 32 channels, benchmarks, fault injection, report.
+> Pending: the results of the 12-hour soak test and a check from a fresh copy.
 
-![Web grid: 8 cameras, 3 × 3 layout](docs/screenshots/day3-grid-3x3.jpg)
+![Web grid: 8 cameras, 3 × 3 layout](docs/screenshots/grid-3x3.jpg)
 
 ## Documents
 
@@ -48,7 +47,7 @@ browser: grid of tiles (static HTML/JS served by the backend, no build step)
 
 - Docker Engine with the Compose plugin (developed with Docker 29.10.1 / Compose v5.8.1, Ubuntu 26.04)
 - Free ports 8000 (backend) and 8554 (RTSP)
-- The sample videos of `Video_BE.zip` (company material, not part of this repository)
+- The sample videos of `Video_BE.zip` (company material, not included)
 
 ## Quick start
 
@@ -148,9 +147,9 @@ panel lists events as they happen, and a stream that drops or comes back raises 
   cameras through the REST API. A password in an RTSP URL is never shown or sent back: the field
   stays empty unless a new URL is typed.
 
-![Camera management](docs/screenshots/day4-camera-management.jpg)
+![Camera management](docs/screenshots/camera-management.jpg)
 
-![All cameras reconnecting while the RTSP server is paused](docs/screenshots/day3-outage-reconnecting.jpg)
+![All cameras reconnecting while the RTSP server is paused](docs/screenshots/outage-reconnecting.jpg)
 
 Measured with 8 cameras (Python clients, `/ws/cameras/{id}/stream`): two viewers of one camera
 at 2 and 10 fps receive 1.99 and 9.95 images per second while that camera's ffmpeg CPU stays
