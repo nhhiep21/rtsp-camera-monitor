@@ -14,6 +14,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from asgi_lifespan import LifespanManager
+from fastapi import FastAPI
 from sqlalchemy import URL, make_url, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -52,12 +53,17 @@ def test_settings() -> Settings:
     alembic_cfg.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
     command.upgrade(alembic_cfg, "head")
     return settings.model_copy(
-        update={"database_url": database_url, "max_channels": TEST_MAX_CHANNELS}
+        update={
+            "database_url": database_url,
+            "max_channels": TEST_MAX_CHANNELS,
+            # API tests run without ffmpeg workers; tests/test_supervisor.py covers those.
+            "streaming_enabled": False,
+        }
     )
 
 
 @pytest.fixture
-async def client(test_settings: Settings) -> AsyncIterator[httpx.AsyncClient]:
+async def app(test_settings: Settings) -> AsyncIterator[FastAPI]:
     app = create_app(test_settings)
     async with LifespanManager(app):
         async with app.state.sessionmaker() as session:
@@ -65,6 +71,11 @@ async def client(test_settings: Settings) -> AsyncIterator[httpx.AsyncClient]:
                 text("TRUNCATE cameras, camera_status, camera_events RESTART IDENTITY CASCADE")
             )
             await session.commit()
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
-            yield http
+        yield app
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        yield http
