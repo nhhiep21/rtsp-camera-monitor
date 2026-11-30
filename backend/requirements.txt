@@ -31,6 +31,8 @@ markupsafe==3.0.4
     # via mako
 opentelemetry-api==1.45.2
     # via fastapi
+psutil==7.2.2
+    # via -r requirements.in
 pydantic==2.14.3
     # via
     #   fastapi

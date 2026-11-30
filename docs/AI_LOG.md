@@ -27,12 +27,14 @@ the architecture and a day-by-day plan (now `docs/PLAN.md`).
 - Decode benchmark with the host FFmpeg 8.0.1 (`-benchmark`, sofa.mp4 looped 4×):
   decode + fps 10 + scale 640×360 + MJPEG costs ≈28 % of one core per real-time channel with
   `-threads 1` and ≈53 % with automatic threading → one thread per decoder process.
+  **Corrected in #3:** that was a file throughput test; on a live stream in the container the
+  difference is 61 % vs 65 %.
 - `ffmpeg -h demuxer=rtsp`: `-timeout` is the socket I/O timeout in microseconds.
 - VAAPI decode failed (no Intel VA driver on the host); `drawtext` with `%{localtime\:%T.%3N}`
   renders a millisecond clock; the i915 driver exposes `drm-engine-video` in `/proc/<pid>/fdinfo`.
 
-**My review:** _TODO — re-run the decode benchmark inside the backend container; read the MDN
-note on the per-host HTTP/1.1 connection limit; read Frigate's ffmpeg watchdog before citing it._
+**My review:** _TODO — read the MDN note on the per-host HTTP/1.1 connection limit; read
+Frigate's ffmpeg watchdog before citing it. (The container benchmark was re-run in #3.)_
 
 **Changed / decided:** _TODO._
 
@@ -82,5 +84,64 @@ locked with `uv pip compile --python-version 3.13 --exclude-newer 2026-11-16`.
 
 **My review:** _TODO — read the code of `app/api/cameras.py` and the migration; run
 `docker compose up -d --build`, `make seed`, `make test`._
+
+**Changed / decided:** _TODO._
+
+---
+
+## #3 — 2026-11-30 — Docker check of day 1; day 2: stream ingest and health monitoring
+
+**Prompt (Vietnamese):** "Kiểm tra stack docker cho tôi, rồi tiếp tục ngày 2" (check the Docker
+stack for me, then continue with day 2).
+
+**What the AI did:**
+- Checked the day-1 stack in Docker: the 4 RTSP paths from the host, the seed script, 29/29
+  tests and ruff inside the container.
+- Before writing code, re-measured the CPU cost per channel inside the container (FFmpeg 7.1.5,
+  live RTSP) and captured FFmpeg 7.1.5's real error messages for DNS failure, closed port,
+  unknown path and a server that never answers.
+- Wrote day 2: `app/streaming/` (worker, supervisor, status writer, ffmpeg command and output
+  parsing, JPEG splitter, backoff, rate meter), `app/metrics.py`, the status, snapshot and
+  metrics endpoints, 31 new tests and `scripts/chaos.py`.
+- Deployed it, scaled to 8 cameras, ran the fault-injection scenarios three times and tuned two
+  parameters from the measurements.
+
+**Agent checks:**
+- 60 tests pass locally (FFmpeg 8.0.1) and inside the container (FFmpeg 7.1.5); ruff clean.
+- 8 cameras CONNECTED at 10.0 fps each; two snapshots fetched through the API were viewed and are
+  real frames of chair.mp4 and fall2.mp4.
+- Backend logs during the fault runs: no traceback, no ERROR; health-check lines filtered out.
+
+**Problems found and how they were fixed:**
+1. The day-1 threading claim did not hold. On a live stream in the container, `-threads 1` and
+   automatic threading cost 61 % and 65 % of a core (four decoders at once); the 28 % / 53 % came
+   from a file throughput test. PLAN.md corrected; `-threads 1` is kept for latency and
+   per-process accounting, not for CPU.
+2. Error-message assumptions were wrong: MediaMTX answers 400, not 404, for an unknown path; a
+   silent server ends with "Invalid data found" while the real cause ("Failed reading RTSP data:
+   Connection timed out") is on the line before; a DNS failure ends with "Input/output error".
+   The classifier scans every stderr line by priority, and its tests use the captured lines.
+3. Design bug found while writing a test: the state became DISCONNECTED only after the SIGTERM ->
+   SIGKILL escalation (+2 s for a frozen ffmpeg). Fixed: change the state first, then clean up.
+4. Shutdown race: a reconcile pass removed workers from the dict before stopping them; when
+   shutdown cancelled the pass, the STOPPED event was lost and an ffmpeg could stay alive. Fixed
+   (remove only after stop, idempotent `stop()`). The regression test fails on the old code
+   (checked on a copy) and passes on the fix.
+5. Fault-injection run 1: a killed decoder took 19.6 s to recover because `STABLE_AFTER_S=60` let
+   unrelated incidents inherit long backoff delays; 10 s brought it to 2.4 s. Run 2: after a
+   10 s server outage the median recovery was 12.2 s, because attempts that fail fast (DNS
+   error) push the backoff to its 30 s cap; `BACKOFF_MAX_S=10` brought it to 4.1 s (max 11.7 s)
+   in run 3. All three runs are in docs/results/.
+6. ffmpeg prints a final statistics line ("frame= ... speed=...") even with `-nostats`, which made
+   the exit reason meaningless; exit code 0 now reads "end of stream", a signal "killed by
+   SIGKILL".
+7. Smaller: the backoff exponent is capped (`2.0 ** 1024` overflows after ~1000 failures; tested).
+   `make seed | head` closed the pipe and made the seed look failed (exit 255): a measuring
+   mistake, not a bug. The host `awk` (mawk) has no `match()` with arrays; Python was used.
+
+**Not verified yet:** display in a browser (day 3); CPU per channel at 16-32 channels (day 4).
+
+**My review:** _TODO — read `_run`, `_session` and `_close_session` in worker.py and the state
+diagram in the README; run `make chaos` and compare with docs/results/chaos.md._
 
 **Changed / decided:** _TODO._

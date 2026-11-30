@@ -1,0 +1,133 @@
+"""Keeps exactly one CameraWorker per enabled camera, in line with the cameras table."""
+
+import asyncio
+import contextlib
+import logging
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.config import Settings
+from app.metrics import ResourceMonitor
+from app.models import Camera, CameraStatus
+from app.schemas import ProcessUsage, StreamStatus
+from app.streaming.ffmpeg import StreamConfig, build_command
+from app.streaming.worker import CameraWorker, CommandBuilder, Frame, StreamEvent, utcnow
+from app.streaming.writer import StatusWriter
+
+log = logging.getLogger(__name__)
+
+
+class StreamSupervisor:
+    """Level-triggered reconciliation.
+
+    Each pass reads the desired state (enabled cameras and their stream settings) from the
+    database, then starts, restarts or stops workers to match it. The API asks for a pass
+    right after each change; a periodic pass also catches anything that was missed, such as
+    a change made directly in the database. One task runs the passes, so they never overlap.
+    """
+
+    def __init__(
+        self,
+        settings: Settings,
+        sessionmaker: async_sessionmaker[AsyncSession],
+        writer: StatusWriter,
+        monitor: ResourceMonitor,
+        command_builder: CommandBuilder = build_command,
+    ) -> None:
+        self.workers: dict[int, CameraWorker] = {}
+        self._settings = settings
+        self._sessionmaker = sessionmaker
+        self._writer = writer
+        self._monitor = monitor
+        self._command_builder = command_builder
+        self._wake = asyncio.Event()
+        self._task: asyncio.Task[None] | None = None
+
+    async def start(self) -> None:
+        self._task = asyncio.create_task(self._loop(), name="stream-supervisor")
+
+    def request_reconcile(self) -> None:
+        self._wake.set()
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+        await asyncio.gather(*(w.stop("backend shutting down") for w in self.workers.values()))
+        self.workers.clear()
+
+    def status(self, camera_id: int) -> StreamStatus | None:
+        worker = self.workers.get(camera_id)
+        if worker is None:
+            return None
+        usage = self._monitor.processes.get(worker.pid) if worker.pid else None
+        process = (
+            ProcessUsage(pid=worker.pid, cpu_percent=usage.cpu_percent, rss_bytes=usage.rss_bytes)
+            if worker.pid and usage
+            else None
+        )
+        return worker.status(process)
+
+    def latest_frame(self, camera_id: int) -> Frame | None:
+        worker = self.workers.get(camera_id)
+        return worker.latest if worker else None
+
+    async def _loop(self) -> None:
+        while True:
+            self._wake.clear()
+            try:
+                await self.reconcile()
+            except Exception:  # e.g. the database is unreachable: try again on the next pass
+                log.exception("reconcile pass failed")
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(self._settings.reconcile_interval_s):
+                    await self._wake.wait()
+
+    async def reconcile(self) -> None:
+        async with self._sessionmaker() as session:
+            cameras = (await session.scalars(select(Camera))).all()
+            statuses = await session.scalars(select(CameraStatus))
+            saved = {status.camera_id: status.reconnect_count for status in statuses}
+        known = {camera.id for camera in cameras}
+        desired = {
+            camera.id: StreamConfig(camera.rtsp_url, camera.width, camera.height, camera.fps)
+            for camera in cameras
+            if camera.enabled
+        }
+
+        # A worker leaves self.workers only once stopped: if this pass is cancelled midway
+        # (shutdown), stop() still finds it and finishes the cleanup.
+        gone = [worker for camera_id, worker in self.workers.items() if camera_id not in desired]
+        await asyncio.gather(
+            *(
+                worker.stop("camera disabled" if worker.camera_id in known else "camera deleted")
+                for worker in gone
+            )
+        )
+        for worker in gone:
+            del self.workers[worker.camera_id]
+
+        started = 0
+        for camera_id, config in desired.items():
+            old = self.workers.get(camera_id)
+            if old is not None and old.config == config:
+                continue
+            if old is not None:
+                await old.stop("configuration changed")
+            if started:
+                await asyncio.sleep(self._settings.start_stagger_s)  # no thundering herd
+            worker = CameraWorker(
+                camera_id,
+                config,
+                self._settings,
+                self._on_change,
+                reconnect_count=old.reconnect_count if old else saved.get(camera_id, 0),
+                command_builder=self._command_builder,
+            )
+            self.workers[camera_id] = worker
+            worker.start()
+            started += 1
+
+    def _on_change(self, worker: CameraWorker, event: StreamEvent | None) -> None:
+        self._writer.submit(worker.camera_id, worker.status(), event, utcnow())

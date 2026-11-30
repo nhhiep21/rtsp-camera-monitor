@@ -4,6 +4,7 @@ import asyncio
 from datetime import datetime
 
 import pytest
+from sqlalchemy import text
 
 pytestmark = pytest.mark.anyio
 
@@ -100,6 +101,40 @@ async def test_delete_keeps_masked_audit_trail(client):
     assert [e["type"] for e in events] == ["CAMERA_DELETED", "CAMERA_UPDATED", "CAMERA_CREATED"]
     assert events[1]["data"]["rtsp_url"]["new"] == "rtsp://admin:***@rtsp-sim:8554/cam02"
     assert "secret" not in str(events)  # passwords never reach the log
+
+
+async def test_status_and_snapshot_without_a_stream(client):
+    cam = (await create(client)).json()
+    assert cam["status"] is None  # streaming is disabled in these tests: nothing reported yet
+    assert (await client.get(f"/api/cameras/{cam['id']}/status")).json() is None
+    assert (await client.get(f"/api/cameras/{cam['id']}/snapshot")).status_code == 404
+    assert (await client.get("/api/cameras/999/status")).status_code == 404
+
+
+async def test_status_falls_back_to_the_saved_state(client, app):
+    cam = (await create(client)).json()
+    async with app.state.sessionmaker() as session:  # what a stopped worker leaves behind
+        await session.execute(
+            text(
+                "INSERT INTO camera_status (camera_id, state, state_since, reconnect_count,"
+                " last_error) VALUES (:id, 'stopped', now(), 3, 'stalled: no image for 5 s')"
+            ),
+            {"id": cam["id"]},
+        )
+        await session.commit()
+    status = (await client.get(f"/api/cameras/{cam['id']}")).json()["status"]
+    assert (status["state"], status["reconnect_count"]) == ("stopped", 3)
+    assert status["last_error"] == "stalled: no image for 5 s"
+
+
+async def test_system_metrics(client):
+    body = (await client.get("/api/system/metrics")).json()
+    assert body["host"]["cpu_count"] > 0
+    assert 0 <= body["host"]["cpu_percent"] <= 100
+    assert 0 < body["host"]["memory_used_bytes"] < body["host"]["memory_total_bytes"]
+    assert body["backend"]["rss_bytes"] > 0
+    assert body["gpu"]["available"] is False
+    assert body["channels"] == {}
 
 
 async def test_health(client):
