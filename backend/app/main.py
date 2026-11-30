@@ -2,16 +2,22 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api import cameras, events, health, system
+from app.api import cameras, events, health, live, system
 from app.config import Settings, get_settings
 from app.metrics import ResourceMonitor
+from app.streaming.ffmpeg import build_command
 from app.streaming.supervisor import StreamSupervisor
+from app.streaming.worker import CommandBuilder
 from app.streaming.writer import StatusWriter
+
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 class SkipHealthChecks(logging.Filter):
@@ -21,7 +27,10 @@ class SkipHealthChecks(logging.Filter):
         return "/api/health" not in record.getMessage()
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, *, command_builder: CommandBuilder = build_command
+) -> FastAPI:
+    """`command_builder` lets tests replace RTSP cameras with ffmpeg test patterns."""
     settings = settings or get_settings()
     logging.basicConfig(
         level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -39,7 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             writer = StatusWriter(engine)
             writer.start()
             app.state.supervisor = StreamSupervisor(
-                settings, app.state.sessionmaker, writer, app.state.monitor
+                settings, app.state.sessionmaker, writer, app.state.monitor, command_builder
             )
             await app.state.supervisor.start()
         sampler = asyncio.create_task(
@@ -56,16 +65,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await asyncio.gather(sampler, return_exceptions=True)
             await engine.dispose()
 
-    app = FastAPI(title="RTSP Camera Monitor", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="RTSP Camera Monitor", version="0.3.0", lifespan=lifespan)
     app.state.settings = settings
     app.include_router(health.router)
     app.include_router(cameras.router)
     app.include_router(events.router)
     app.include_router(system.router)
+    app.include_router(live.router)
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", include_in_schema=False)
-    async def index() -> RedirectResponse:
-        return RedirectResponse("/docs")  # the grid UI replaces this on day 3
+    async def index() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html")
 
     return app
 

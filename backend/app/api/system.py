@@ -4,6 +4,7 @@ from collections import Counter
 from fastapi import APIRouter
 
 from app.deps import MonitorDep, SupervisorDep
+from app.metrics import ResourceMonitor
 from app.schemas import (
     BackendMetrics,
     ContainerMetrics,
@@ -11,15 +12,17 @@ from app.schemas import (
     HostMetrics,
     SystemMetrics,
 )
+from app.streaming.supervisor import StreamSupervisor
 
 router = APIRouter(tags=["system"])
 
 NO_GPU = GpuMetrics(available=False, detail="not used: ffmpeg decodes on the CPU")
 
 
-@router.get("/api/system/metrics", response_model=SystemMetrics)
-async def system_metrics(monitor: MonitorDep, supervisor: SupervisorDep) -> SystemMetrics:
-    """CPU and memory of the host, the container, the backend and its ffmpeg processes."""
+async def collect_metrics(
+    monitor: ResourceMonitor, supervisor: StreamSupervisor | None
+) -> SystemMetrics:
+    """The latest resource sample (GET /api/system/metrics and the /ws/status feed)."""
     sample = monitor.latest or await asyncio.to_thread(monitor.sample)
     workers = supervisor.workers.values() if supervisor else []
     return SystemMetrics(
@@ -43,3 +46,9 @@ async def system_metrics(monitor: MonitorDep, supervisor: SupervisorDep) -> Syst
         gpu=NO_GPU,
         channels=dict(Counter(str(worker.state) for worker in workers)),
     )
+
+
+@router.get("/api/system/metrics", response_model=SystemMetrics)
+async def system_metrics(monitor: MonitorDep, supervisor: SupervisorDep) -> SystemMetrics:
+    """CPU and memory of the host, the container, the backend and its ffmpeg processes."""
+    return await collect_metrics(monitor, supervisor)

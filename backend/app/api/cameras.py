@@ -73,6 +73,15 @@ def present(camera: Camera, camera_status: StreamStatus | None = None) -> Camera
     return camera_read
 
 
+async def camera_overview(
+    session: AsyncSession, supervisor: StreamSupervisor | None
+) -> list[CameraRead]:
+    """All cameras with their stream status (GET /api/cameras and the /ws/status feed)."""
+    cameras = (await session.scalars(select(Camera).order_by(Camera.id))).all()
+    statuses = await load_statuses(session, supervisor, [camera.id for camera in cameras])
+    return [present(camera, statuses.get(camera.id)) for camera in cameras]
+
+
 def reconcile(supervisor: StreamSupervisor | None) -> None:
     """Ask the supervisor to start/restart/stop workers to match the committed change."""
     if supervisor is not None:
@@ -102,9 +111,7 @@ async def create_camera(
 
 @router.get("", response_model=list[CameraRead])
 async def list_cameras(session: SessionDep, supervisor: SupervisorDep) -> list[CameraRead]:
-    cameras = (await session.scalars(select(Camera).order_by(Camera.id))).all()
-    statuses = await load_statuses(session, supervisor, [camera.id for camera in cameras])
-    return [present(camera, statuses.get(camera.id)) for camera in cameras]
+    return await camera_overview(session, supervisor)
 
 
 @router.get("/{camera_id}", response_model=CameraRead)

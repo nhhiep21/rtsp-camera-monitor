@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camera Monitor</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>Camera Monitor</h1>
+    <div id="summary" class="summary" aria-label="Channels by state"></div>
+    <div id="metrics" class="metrics" aria-label="Resource usage"></div>
+    <div class="controls">
+      <label>Layout
+        <select id="layout">
+          <option value="1">1 × 1</option>
+          <option value="4">2 × 2</option>
+          <option value="9">3 × 3</option>
+          <option value="16">4 × 4</option>
+          <option value="36">6 × 6</option>
+        </select>
+      </label>
+      <button id="prev" type="button" aria-label="Previous page">‹</button>
+      <span id="page">1 / 1</span>
+      <button id="next" type="button" aria-label="Next page">›</button>
+      <a href="/docs" target="_blank" rel="noopener">API</a>
+    </div>
+  </header>
+
+  <div id="offline" class="offline" hidden>Connection to the server lost, reconnecting…</div>
+
+  <main>
+    <section id="grid" class="grid" aria-label="Cameras"></section>
+    <p id="empty" class="empty" hidden>No enabled camera yet. Register one with
+      <code>POST /api/cameras</code> or <code>make seed</code>.</p>
+    <aside class="events">
+      <h2>Events</h2>
+      <ol id="event-list"></ol>
+    </aside>
+  </main>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <template id="tile-template">
+    <article class="tile" data-state="connecting">
+      <canvas width="640" height="360"></canvas>
+      <div class="problem"></div>
+      <div class="tile-top">
+        <span class="name"></span>
+        <span class="badge"></span>
+      </div>
+      <div class="tile-bottom">
+        <span class="stats"></span>
+        <select class="fps" aria-label="Frame rate of this tile"></select>
+      </div>
+    </article>
+  </template>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
