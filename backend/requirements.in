@@ -1,0 +1,9 @@
+# Top-level runtime dependencies. Exact versions are locked in requirements.txt:
+#   uv pip compile requirements.in --python-version 3.13 --python-platform linux \
+#     --exclude-newer 2026-11-16 -o requirements.txt
+fastapi
+uvicorn[standard]
+sqlalchemy[asyncio]
+asyncpg
+alembic
+pydantic-settings
