@@ -322,3 +322,49 @@ project (it needs the ports and the CPU that the soak run uses); the demo video;
 own words; open some references and check the cited statements; record the demo._
 
 **Changed / decided:** _TODO._
+
+---
+
+## #7 — 2026-11-30 — Wording for a .zip submission; full screen per camera; soak stopped
+
+**Prompt (Vietnamese, summarized):** the project is handed in as a .zip, so the documents must
+not mention the original schedule or where the code is hosted; in the web UI, a pointer cursor on
+the layout, Cameras and fps controls, and a click that shows one camera in full; then stop the
+soak run and rebuild.
+
+**What the AI did:**
+- Rewrote the documents around the work instead of the schedule (PLAN.md now in five phases)
+  and renamed the screenshots; the report's byline points to "README.md in the submitted archive" (PDF rebuilt:
+  2 pages, no link or local path inside).
+- UI: a pointer cursor on every button and selector (the default one on a disabled button); a
+  ⛶ button on each tile, and a double-click on the image, switch that tile to full screen
+  (Fullscreen API). Where the API is missing or refused, the tile covers the window instead,
+  and Esc closes it.
+- Stopped the soak run after 38 minutes, as I asked, undid its fps changes and rebuilt the
+  stack.
+
+**Agent checks:**
+- Headless Chrome on the rebuilt stack: the computed cursor is `pointer` on the layout
+  selector, the Cameras button, the fps selectors, the ⛶ buttons and the page buttons, and
+  `default` on the disabled page button. With real mouse events (DevTools
+  `Input.dispatchMouseEvent`): ⛶ enters and leaves full screen, a double-click on the image
+  enters and leaves it, a double-click on the fps selector does not. With the Fullscreen API
+  removed, the tile covers the 1600 × 900 window and Esc brings the grid back.
+- Not checked: Esc in a real full screen. It is the browser's own shortcut, and DevTools key
+  events go to the page, not to the browser.
+- The stopped soak run: no unplanned event in 38 minutes. Memory stayed flat at 1318–1347 MiB,
+  stepped to 1632–1643 MiB when two cameras were switched to 1920 × 1080 output from the UI
+  (09:34:50 and 09:35:15 UTC in the event log), then stayed flat again: no sign of a leak. The
+  CSV kept only the first 29 minutes: the file was replaced while the run was still writing.
+
+**Problems found and how they were fixed:**
+1. In the first test the clicks came from page JavaScript and `requestFullscreen()` was
+   refused, so the fallback ran; with real mouse events the Fullscreen API works. The fallback
+   is what a browser without the API gets.
+
+**Not done yet:** a new 12-hour soak run (the report still announces one); the check from a
+fresh copy; the demo video; VAAPI.
+
+**My review:** _TODO — try ⛶, the double-click and Esc in my own browser._
+
+**Changed / decided:** _TODO._

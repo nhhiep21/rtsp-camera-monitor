@@ -78,7 +78,26 @@ class Tile {
     this.drawing = false;
     this.closed = false;
     this.fpsSelect.addEventListener("change", () => this.setFps(Number(this.fpsSelect.value)));
+    this.el.querySelector(".full").addEventListener("click", () => this.toggleFull());
+    this.el.addEventListener("dblclick", (event) => {
+      if (!event.target.closest("select, button")) this.toggleFull();
+    });
     this.connect();
+  }
+
+  // This camera on the whole screen; the same button, a double-click or Escape leaves it.
+  // Without the Fullscreen API for elements (iPhone) or its permission (an iframe), the tile
+  // covers the window instead.
+  toggleFull() {
+    if (document.fullscreenElement === this.el) {
+      document.exitFullscreen();
+    } else if (this.el.classList.contains("expanded")) {
+      this.el.classList.remove("expanded");
+    } else if (this.el.requestFullscreen) {
+      this.el.requestFullscreen().catch(() => this.el.classList.add("expanded"));
+    } else {
+      this.el.classList.add("expanded");
+    }
   }
 
   connect() {
@@ -464,4 +483,7 @@ $("#next").addEventListener("click", () => {
   renderGrid();
 });
 document.addEventListener("visibilitychange", renderGrid); // hidden tab: every stream closes
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") $(".tile.expanded")?.classList.remove("expanded");
+});
 connectStatus();

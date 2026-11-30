@@ -11,7 +11,7 @@
 | 2 | Ingest worker, watchdog, reconnect, status | ✅ 8 kênh 10 fps, 60 test, chaos test 5 kịch bản |
 | 3 | Đưa stream lên web + Grid UI | ✅ grid trong Chrome thật, FPS từng ô, độ trễ 2–10 ms, 69 test |
 | 4 | Bonus, 32 kênh, benchmark, soak | ✅ make-before-break, cảnh báo + webhook, màn hình quản lý, 32 kênh, benchmark; VAAPI chưa làm |
-| 5 | Đo lường, tài liệu, demo, nộp | ◐ report 2 trang + biểu đồ, references, kịch bản demo, AI log #6, nháp retrospective; còn: phân tích soak 12 h (đang chạy), kiểm tra từ bản sao sạch, video, đóng gói .zip |
+| 5 | Đo lường, tài liệu, demo, nộp | ◐ report 2 trang + biểu đồ, references, kịch bản demo, AI log #7, nháp retrospective, UI toàn màn hình từng camera; còn: soak 12 h (cần chạy lại), kiểm tra từ bản sao sạch, video, đóng gói .zip |
 
 Nộp bằng file .zip. Chỉ có một lượt nộp lại: chỉ dùng khi phát hiện lỗi tái lập.
 
@@ -113,10 +113,11 @@ videos/*.mp4 ─► [rtsp-sim] MediaMTX + ffmpeg (-re -stream_loop -1 -c copy, o
 - [x] `backend/scripts/bench.py` (`make bench`, chạy trong mạng compose bằng image backend) → `docs/results/bench-*.md/.csv`. Biểu đồ: trong report (giai đoạn 5)
 - [ ] *(Stretch)* VAAPI: chưa làm — GPU hiện "not used"; ghi vào Limitations (làm nếu còn thời gian)
 - [x] Soak 12 h (`backend/scripts/soak.py`, container `soak`, 32 kênh sub, người xem 5 fps, đổi fps 10 phút/lần, tắt-bật camera 30 phút/lần) → `docs/results/soak.csv`, phân tích ở giai đoạn 5
-- **DoD:** 32 kênh hiển thị; có CSV ✅ (biểu đồ: giai đoạn 5); soak đang chạy ✅
+- [x] UI: con trỏ pointer cho mọi nút và ô chọn; nút ⛶ hoặc nhấp đúp vào hình → camera đó toàn màn hình (Fullscreen API; trình duyệt không cho phép thì ô phủ kín cửa sổ, Esc để thoát). Kiểm tra bằng Chrome headless với chuột thật (DevTools `Input.dispatchMouseEvent`)
+- **DoD:** 32 kênh hiển thị; có CSV ✅ (biểu đồ: giai đoạn 5)
 
 ### Giai đoạn 5 — Đo lường, tài liệu, demo, tái lập, nộp
-- [ ] Phân tích soak: `scripts/analyze_soak.py` → `docs/results/soak.md` (xu hướng RAM MiB/h sau giờ đầu; mọi lần đổi fps đều liền mạch; mọi lần tắt-bật đều lên lại; không có sự cố ngoài kế hoạch) + câu trong report. Soak **đã chạy lại** sau khi sửa lỗi (bản đầu chỉ đổi fps thật 16 lần rồi lặp lại giá trị cũ)
+- [ ] Phân tích soak: `scripts/analyze_soak.py` → `docs/results/soak.md` (xu hướng RAM MiB/h sau giờ đầu; mọi lần đổi fps đều liền mạch; mọi lần tắt-bật đều lên lại; không có sự cố ngoài kế hoạch) + câu trong report. Bản đầu chỉ đổi fps thật 16 lần rồi lặp lại giá trị cũ (đã sửa); bản chạy lại dừng sau 38 phút theo yêu cầu (không có sự cố ngoài kế hoạch, RAM không tăng dần) → **cần một lần chạy 12 h mới**
 - [ ] *(Tuỳ chọn)* glass-to-glass: kênh đồng hồ (`testsrc2` + drawtext `%T.%3N`, chạy bằng image backend vì có font; verify `%3N` trên FFmpeg của container) → 10 ảnh chụp, mean/p95
 - [x] Report EN 2 trang A4 (`docs/REPORT.md` → `scripts/build_report.py` → `docs/REPORT.pdf`), biểu đồ benchmark (`scripts/plot_results.py`), sơ đồ kiến trúc; README (mục Documents); AI log #6; references (29 nguồn, đã kiểm từng link bằng curl); nháp AI retrospective (**phải tự viết lại**)
 - [ ] Video demo 3–5 phút — kịch bản: `docs/DEMO.md`

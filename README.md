@@ -143,6 +143,11 @@ panel lists events as they happen, and a stream that drops or comes back raises 
   12-byte header with each image), with the browser's clock corrected from the server time in
   `/ws/status`. Images are decoded with `createImageBitmap`, and only the newest is drawn.
 - A hidden tab closes every stream; tiles reconnect on their own.
+- **Full screen** for one camera: the ⛶ button next to the tile's frame-rate selector, or a
+  double-click on the image; the same button, a double-click or Esc returns to the grid. Where
+  the browser does not allow it (iPhone, an iframe), the tile covers the window instead. The
+  picture is the camera's output size, so a camera watched in full screen deserves a larger one
+  (Cameras dialog): at 1920 × 1080 its ffmpeg took 14 % of a core here, against 5 % at 640 × 360.
 - **Cameras** (header button): a table to add, edit (name, URL, size, fps, on/off) and delete
   cameras through the REST API. A password in an RTSP URL is never shown or sent back: the field
   stays empty unless a new URL is typed.
