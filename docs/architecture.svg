@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 278" width="760" height="278" font-family="Noto Sans, DejaVu Sans, sans-serif">
+  <title>Architecture of the RTSP camera monitor</title>
+  <desc>Sample videos are published by rtsp-sim; the backend runs one ffmpeg process per camera, paces the JPEG images per viewer and sends them over WebSockets to the browser grid; state goes to PostgreSQL and incidents to a webhook.</desc>
+  <defs>
+    <marker id="img" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2a78d6"/>
+    </marker>
+    <marker id="ctl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#898781"/>
+    </marker>
+    <style>
+      .box { fill: #ffffff; stroke: #c3c2b7; stroke-width: 1; }
+      .head { font-size: 11px; font-weight: 700; fill: #0b0b0b; }
+      .sub { font-size: 9.5px; fill: #52514e; }
+      .note { font-size: 9px; fill: #52514e; }
+      .image { stroke: #2a78d6; stroke-width: 1.8; fill: none; }
+      .control { stroke: #898781; stroke-width: 1.1; fill: none; }
+    </style>
+  </defs>
+  <rect width="760" height="278" fill="#fcfcfb"/>
+
+  <!-- sources -->
+  <rect class="box" x="10" y="40" width="140" height="46" rx="5"/>
+  <text class="head" x="20" y="58">Sample videos</text>
+  <text class="sub" x="20" y="74">17 H.264 clips, mostly 1080p</text>
+  <rect class="box" x="10" y="124" width="140" height="58" rx="5"/>
+  <text class="head" x="20" y="142">rtsp-sim</text>
+  <text class="sub" x="20" y="157">MediaMTX + ffmpeg: loop,</text>
+  <text class="sub" x="20" y="170">stream copy, on demand</text>
+  <path class="control" d="M80,86 V122" marker-end="url(#ctl)"/>
+
+  <!-- backend -->
+  <rect x="170" y="8" width="404" height="262" rx="8" fill="#f9f9f7" stroke="#898781" stroke-dasharray="4 3"/>
+  <text class="head" x="182" y="27">backend · FastAPI + asyncio, one process</text>
+
+  <rect class="box" x="182" y="40" width="180" height="66" rx="5"/>
+  <text class="head" x="192" y="58">CameraWorker × N</text>
+  <text class="sub" x="192" y="73">one ffmpeg process each: decode</text>
+  <text class="sub" x="192" y="86">→ fps → scale → JPEG on stdout</text>
+  <text class="sub" x="192" y="99">watchdog: next image within 5 s</text>
+
+  <rect class="box" x="382" y="40" width="180" height="66" rx="5"/>
+  <text class="head" x="392" y="58">Viewer pacing</text>
+  <text class="sub" x="392" y="73">JPEG encoded once per camera;</text>
+  <text class="sub" x="392" y="86">each tile at its own fps,</text>
+  <text class="sub" x="392" y="99">newest image, no queue</text>
+
+  <rect class="box" x="182" y="124" width="180" height="58" rx="5"/>
+  <text class="head" x="192" y="142">StreamSupervisor</text>
+  <text class="sub" x="192" y="157">reconcile with the DB, takeover</text>
+  <text class="sub" x="192" y="170">of new settings, backoff, alerts</text>
+
+  <rect class="box" x="382" y="124" width="180" height="58" rx="5"/>
+  <text class="head" x="392" y="142">REST API · WebSockets</text>
+  <text class="sub" x="392" y="157">/api/cameras, /ws/status,</text>
+  <text class="sub" x="392" y="170">/ws/cameras/{id}/stream</text>
+
+  <rect class="box" x="182" y="200" width="180" height="58" rx="5"/>
+  <text class="head" x="192" y="218">ResourceMonitor</text>
+  <text class="sub" x="192" y="233">CPU / RAM of each process,</text>
+  <text class="sub" x="192" y="246">container memory (cgroup)</text>
+
+  <rect class="box" x="382" y="200" width="180" height="58" rx="5"/>
+  <text class="head" x="392" y="218">StatusWriter</text>
+  <text class="sub" x="392" y="233">queue: state changes, events,</text>
+  <text class="sub" x="392" y="246">incidents (never blocks a stream)</text>
+
+  <!-- consumers -->
+  <rect class="box" x="604" y="40" width="148" height="66" rx="5"/>
+  <text class="head" x="614" y="58">Browser</text>
+  <text class="sub" x="614" y="73">grid 1×1 … 6×6, canvas</text>
+  <text class="sub" x="614" y="86">per tile, fps selector,</text>
+  <text class="sub" x="614" y="99">camera management</text>
+
+  <rect class="box" x="604" y="124" width="148" height="58" rx="5"/>
+  <text class="head" x="614" y="142">PostgreSQL</text>
+  <text class="sub" x="614" y="157">cameras · camera_status</text>
+  <text class="sub" x="614" y="170">· camera_events</text>
+
+  <rect class="box" x="604" y="200" width="148" height="58" rx="5"/>
+  <text class="head" x="614" y="218">Webhook receiver</text>
+  <text class="sub" x="614" y="233">incident opened /</text>
+  <text class="sub" x="614" y="246">resolved (JSON POST)</text>
+
+  <!-- images (blue) -->
+  <path class="image" d="M150,153 H166 V73 H180" marker-end="url(#img)"/>
+  <text class="note" x="161" y="113" text-anchor="middle" transform="rotate(-90 161 113)">RTSP / TCP</text>
+  <path class="image" d="M362,73 H380" marker-end="url(#img)"/>
+  <path class="image" d="M562,66 H602" marker-end="url(#img)"/>
+  <text class="note" x="566" y="60">JPEG</text>
+
+  <!-- control, status, events (grey) -->
+  <path class="control" d="M272,124 V108" marker-end="url(#ctl)"/>
+  <path class="control" d="M362,166 H372 V229 H380" marker-end="url(#ctl)"/>
+  <path class="control" d="M562,90 H602" marker-end="url(#ctl)"/>
+  <text class="note" x="565" y="101">status</text>
+  <path class="control" d="M562,153 H602" marker-end="url(#ctl)"/>
+  <path class="control" d="M562,214 H584 V168 H602" marker-end="url(#ctl)"/>
+  <path class="control" d="M562,237 H602" marker-end="url(#ctl)"/>
+
+  <!-- legend -->
+  <path class="image" d="M12,224 H40"/>
+  <text class="note" x="46" y="227">images</text>
+  <path class="control" d="M12,242 H40"/>
+  <text class="note" x="46" y="245">control, state, events</text>
+</svg>
