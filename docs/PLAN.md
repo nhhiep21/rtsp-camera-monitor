@@ -11,7 +11,7 @@
 | 2 | Ingest worker, watchdog, reconnect, status | ✅ 8 kênh 10 fps, 60 test, chaos test 5 kịch bản |
 | 3 | Đưa stream lên web + Grid UI | ✅ grid trong Chrome thật, FPS từng ô, độ trễ 2–10 ms, 69 test |
 | 4 | Bonus, 32 kênh, benchmark, soak | ✅ make-before-break, cảnh báo + webhook, màn hình quản lý, 32 kênh, benchmark; VAAPI chưa làm |
-| 5 | Đo lường, tài liệu, demo, nộp | ◐ report 2 trang + biểu đồ, references, kịch bản demo, AI log #7, nháp retrospective, UI toàn màn hình từng camera; còn: soak 12 h (cần chạy lại), kiểm tra từ bản sao sạch, video, đóng gói .zip |
+| 5 | Đo lường, tài liệu, demo, nộp | ◐ report 2 trang + biểu đồ, references, kịch bản demo, AI log #7, nháp retrospective, UI toàn màn hình từng camera; còn: kiểm tra từ bản sao sạch, video, đóng gói .zip; soak 12 h (tuỳ chọn) |
 
 Nộp bằng file .zip. Chỉ có một lượt nộp lại: chỉ dùng khi phát hiện lỗi tái lập.
 
@@ -60,7 +60,7 @@ videos/*.mp4 ─► [rtsp-sim] MediaMTX + ffmpeg (-re -stream_loop -1 -c copy, o
 
 ### 5 quyết định thiết kế (khung cho mục Design decisions của report)
 
-1. **1 camera = 1 process ffmpeg** (decode/scale/JPEG chạy bằng C, Python chỉ chuyển byte). Cô lập lỗi (decoder treo → `kill -9`; thread Python thì không kill được), đa nhân thật (không GIL), đo CPU/RAM theo PID. Loại: `cv2.VideoCapture` (khó đặt read-timeout, buffer nội bộ, treo không kill được), PyAV trong thread. Tham chiếu: Frigate NVR (open source) cũng chạy ffmpeg theo từng camera + watchdog — đọc source/docs trước khi trích dẫn.
+1. **1 camera = 1 process ffmpeg** (decode/scale/JPEG chạy bằng C, Python chỉ chuyển byte). Cô lập lỗi (decoder treo → `kill -9`; thread Python thì không kill được), đa nhân thật (không GIL), đo CPU/RAM theo PID. Loại: `cv2.VideoCapture` hoặc PyAV trong thread của cùng một process (decoder treo hoặc crash thì không cô lập được; OpenCV ≥ 4.6 có `CAP_PROP_READ_TIMEOUT_MSEC` nhưng không giải quyết việc cô lập). Tham chiếu: Frigate NVR cũng chạy ffmpeg theo từng camera + watchdog (`CameraWatchdog`, đã kiểm tra, xem REFERENCES).
 2. **1 event loop asyncio** cho mọi I/O (pipe, WS, DB); việc nặng ở process con. **`--workers 1` bắt buộc** (N worker = N bộ ffmpeg trùng nhau). Scale-out = shard camera ra nhiều instance.
 3. **FPS từng ô = encode 1 lần, fan-out N lần**: JPEG encode 1 lần/camera ở `camera.fps`; mỗi WS subscriber có rate limiter riêng + *latest-frame-wins* (không queue → RAM có trần, client chậm chỉ nhận ít frame hơn). Đổi FPS ô bằng `{"fps": N}`, không reconnect. Hai tầng: `camera.fps` = ngân sách xử lý server (DB, hot-restart ffmpeg); tile fps = ngân sách băng thông người xem (localStorage). Hạ FPS sau decode **không giảm chi phí decode** (P-frame phụ thuộc frame trước) — muốn giảm phải dùng `-skip_frame nokey` hoặc HW decode.
 4. **Watchdog theo frame + state machine**: không frame trong `STALL_TIMEOUT` = sự cố; `-timeout` RTSP chống treo socket; exit code + 20 dòng stderr cuối → `last_error`; exponential backoff + jitter. **DB chỉ ghi khi đổi trạng thái**; metric tần suất cao (fps, latency) giữ trong RAM.
@@ -76,7 +76,6 @@ videos/*.mp4 ─► [rtsp-sim] MediaMTX + ffmpeg (-re -stream_loop -1 -c copy, o
 
 ### Giai đoạn 1 — Nền móng: RTSP giả lập, DB, CRUD API
 - [x] `sudo usermod -aG docker $USER` (group đã có; shell mới cần đăng nhập lại, tạm dùng `sg docker -c ...`)
-- [ ] Trả lời về thời điểm nộp bài
 - [x] Khung dự án; video mẫu không nằm trong mã nguồn (tài liệu công ty, 419 MB)
 - [x] `scripts/gen_mediamtx.py` → `rtsp-sim/mediamtx.yml` (cam01..cam32, `runOnDemand`, `moq/api` tắt)
 - [x] Compose: `rtsp-sim` (mediamtx 1.21.4-ffmpeg), `db` (postgres 17.12-alpine + healthcheck), `backend` (python 3.13.18-slim-trixie + ffmpeg, `init: true`, user non-root, log rotation)
@@ -117,7 +116,7 @@ videos/*.mp4 ─► [rtsp-sim] MediaMTX + ffmpeg (-re -stream_loop -1 -c copy, o
 - **DoD:** 32 kênh hiển thị; có CSV ✅ (biểu đồ: giai đoạn 5)
 
 ### Giai đoạn 5 — Đo lường, tài liệu, demo, tái lập, nộp
-- [ ] Phân tích soak: `scripts/analyze_soak.py` → `docs/results/soak.md` (xu hướng RAM MiB/h sau giờ đầu; mọi lần đổi fps đều liền mạch; mọi lần tắt-bật đều lên lại; không có sự cố ngoài kế hoạch) + câu trong report. Bản đầu chỉ đổi fps thật 16 lần rồi lặp lại giá trị cũ (đã sửa); bản chạy lại dừng sau 38 phút theo yêu cầu (không có sự cố ngoài kế hoạch, RAM không tăng dần) → **cần một lần chạy 12 h mới**
+- [ ] Phân tích soak: `scripts/analyze_soak.py` → `docs/results/soak.md` (xu hướng RAM MiB/h sau giờ đầu; mọi lần đổi fps đều liền mạch; mọi lần tắt-bật đều lên lại; không có sự cố ngoài kế hoạch) + câu trong report. Bản đầu chỉ đổi fps thật 16 lần rồi lặp lại giá trị cũ (đã sửa); bản chạy lại dừng sau 38 phút theo yêu cầu (không có sự cố ngoài kế hoạch, RAM không tăng dần). Report đang dùng 29 phút đã ghi trong `soak.csv`; chạy 12 h là tuỳ chọn (nếu chạy: `scripts/analyze_soak.py` rồi thay câu trong report)
 - [ ] *(Tuỳ chọn)* glass-to-glass: kênh đồng hồ (`testsrc2` + drawtext `%T.%3N`, chạy bằng image backend vì có font; verify `%3N` trên FFmpeg của container) → 10 ảnh chụp, mean/p95
 - [x] Report EN 2 trang A4 (`docs/REPORT.md` → `scripts/build_report.py` → `docs/REPORT.pdf`), biểu đồ benchmark (`scripts/plot_results.py`), sơ đồ kiến trúc; README (mục Documents); AI log #6; references (29 nguồn, đã kiểm từng link bằng curl); nháp AI retrospective (**phải tự viết lại**)
 - [ ] Video demo 3–5 phút — kịch bản: `docs/DEMO.md`

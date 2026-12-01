@@ -4,6 +4,7 @@
 |---|---|
 | Tool | Claude Code, VS Code extension 2.1.332 (CLI 2.1.143 also installed) |
 | Model | Claude Opus 5.5 (`claude-opus-5-5`) |
+| Purpose | planning; writing the code, tests and scripts; running, measuring and fault-injecting the stack; drafting the documents |
 | Raw transcripts | `~/.claude/projects/-home-hiepnh-projects-rtsp-camera-monitor/*.jsonl` |
 
 Each entry: what I asked, what the AI produced, what was verified and how (command and result),
@@ -362,8 +363,8 @@ soak run and rebuild.
    refused, so the fallback ran; with real mouse events the Fullscreen API works. The fallback
    is what a browser without the API gets.
 
-**Not done yet:** a new 12-hour soak run (the report still announces one); the check from a
-fresh copy; the demo video; VAAPI.
+**Not done yet:** a 12-hour soak run (the report gives the 29 recorded minutes); the check from
+a fresh copy; the demo video; VAAPI.
 
 **My review:** _TODO — try ⛶, the double-click and Esc in my own browser._
 

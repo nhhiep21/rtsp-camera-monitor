@@ -30,7 +30,7 @@ holds the configuration, the last state of each stream and an append-only event 
 
 | Decision | Why | Rejected |
 |---|---|---|
-| One ffmpeg process per camera, supervised by asyncio | a hung decoder can be killed, a thread cannot; uses every core; CPU and memory per channel by PID; mature RTSP client | OpenCV `VideoCapture` (no read timeout, hidden buffering), PyAV in threads |
+| One ffmpeg process per camera, supervised by asyncio | a hung decoder can be killed, a thread cannot; uses every core; CPU and memory per channel by PID; mature RTSP client | OpenCV `VideoCapture` or PyAV in threads of one process: a hung or crashing decoder cannot be isolated |
 | Watchdog = read deadline from the last complete image: 5 s, 15 s for the first image | catches silent failures too; 15 s covers the 10.4 s keyframe interval measured in fall2.mp4 | waiting for an error or a closed socket |
 | State change first, then SIGTERM, SIGKILL after 2 s | a frozen ffmpeg, or one blocked in a network read, ignores SIGTERM (4 of 8 in a pause test) | SIGTERM only |
 | Backoff with full jitter, 1 s doubling to 10 s, reset after 10 s connected | no reconnect storm; values tuned by fault injection (a 30 s cap gave a 12 s median recovery) | fixed retry interval |
@@ -45,8 +45,9 @@ need the previous frames): that takes sub-streams, keyframe-only or hardware dec
 
 ## 4. Measurements
 
-Laptop: Intel i7-1165G7 (4 cores, 8 threads), 14.8 GiB RAM, Ubuntu 26.04, Docker 29.10, FFmpeg
-7.1.5 in the backend image; decoding on the CPU, no GPU. `make bench`: one WebSocket viewer per
+Laptop: Intel i7-1165G7 (4 cores, 8 threads), 14.8 GiB RAM, GPUs Intel Iris Xe and NVIDIA
+GeForce MX330, Ubuntu 26.04, Docker 29.10, FFmpeg 7.1.5 in the backend image. GPU use is nil:
+decoding runs on the CPU and no container has a GPU device. `make bench`: one WebSocket viewer per
 camera at 10 fps, 30 s measured after 10 s of warm-up. Latency runs from the image leaving
 ffmpeg to its arrival at the viewer (3–10 ms to the screen in Chrome); RTSP transport and
 decoding are not included.
@@ -64,10 +65,10 @@ CPU in % of one core, host CPU in % of all threads. Fault injection with 8 camer
 chaos`): a stopped RTSP server is detected in 0.4 s, a frozen one (TCP still open) in 5.2 s, a
 killed decoder in 0.2 s, a hung decoder in 5.3 s; recovery takes a median 2–4 s after the fix
 (9.4 s for a hung decoder, detection and kill included). New fps and size go live after
-2.6–2.9 s without interruption. A 12-hour soak test runs 32 channels with one viewer each, an
-fps change every 10 minutes and a camera restart every 30 (`docs/results/soak.md`).
-<!-- TODO after the soak run ends (2026-12-01 ~04:25): `python3 scripts/analyze_soak.py`, then
-put the memory trend, the seamless changes and the unplanned events here. -->
+2.6–2.9 s without interruption. A soak run with 32 channels (one viewer each, an fps change every
+10 minutes) was stopped early: over its 29 recorded minutes every camera stayed connected with no
+reconnect, and the container memory was flat (1318–1359 MiB) apart from one step to 1632–1652 MiB
+when two cameras were switched to 1920 × 1080 output (`docs/results/soak.csv`).
 
 ## 5. Operations and scaling
 

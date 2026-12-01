@@ -87,8 +87,33 @@ the statement it is cited for. Versions are the ones this project uses.
     <https://docs.docker.com/reference/compose-file/services/>. `healthcheck`, `init`,
     `extra_hosts`, `depends_on` conditions.
 
+## Libraries, images and tools
+
+30. **Uvicorn.** <https://uvicorn.dev/>. The ASGI server that runs the backend (one worker).
+31. **Pydantic: Settings Management.**
+    <https://pydantic.dev/docs/validation/latest/concepts/pydantic_settings/>. Settings from
+    environment variables (`app/config.py`); Pydantic models for the API's requests and responses.
+32. **pytest.** <https://docs.pytest.org/en/stable/>. The test runner.
+33. **asgi-lifespan on PyPI.** <https://pypi.org/project/asgi-lifespan/>. Starts and stops the
+    app's lifespan in the tests.
+34. **Ruff.** <https://docs.astral.sh/ruff/>. Linter for the backend and the scripts.
+35. **Matplotlib.** <https://matplotlib.org/stable/>. The benchmark chart
+    (`scripts/plot_results.py`).
+36. **Python-Markdown on PyPI.** <https://pypi.org/project/Markdown/>. Markdown to HTML for the
+    report PDF (`scripts/build_report.py`).
+37. **Chrome for Developers: Chrome Headless mode.**
+    <https://developer.chrome.com/docs/automation-and-testing/headless>, and `--print-to-pdf` in
+    <https://developer.chrome.com/docs/automation-and-testing/headless-chrome-shell>. Printing
+    the report PDF; with the DevTools Protocol (27), checking the UI.
+38. **Docker Hub images.** <https://hub.docker.com/_/python> (`python:3.13.18-slim-trixie`, the
+    backend), <https://hub.docker.com/_/postgres> (`postgres:17.12-alpine`),
+    <https://hub.docker.com/r/bluenviron/mediamtx> (`bluenviron/mediamtx:1.21.4-ffmpeg`). Each
+    tag checked to exist.
+
 ## Material and tools
 
 - Sample videos: `Video_BE.zip` with the assignment (17 clips in
   `b1_streaming/`). Company material, not included.
-- AI assistant: Claude Code with Claude Opus 5.5, see [AI_LOG.md](AI_LOG.md).
+- AI assistant: Claude Code (<https://code.claude.com/docs/en/overview>) with the model Claude
+  Opus 5.5, `claude-opus-5-5` (<https://platform.claude.com/docs/en/models/overview>); see
+  [AI_LOG.md](AI_LOG.md).
