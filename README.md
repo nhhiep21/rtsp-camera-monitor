@@ -18,6 +18,7 @@ reconnecting), FPS, latency and uptime, plus CPU / GPU / memory usage.
 | | |
 |---|---|
 | Report (2 pages) | [docs/REPORT.pdf](docs/REPORT.pdf), source [docs/REPORT.md](docs/REPORT.md) |
+| Commands and test cases | [docs/RUNBOOK.md](docs/RUNBOOK.md): build, start, stop, reset; every camera case, success and failure |
 | Demo | [docs/DEMO.md](docs/DEMO.md) (video script), [docs/screenshots/](docs/screenshots/) |
 | Measurements | [docs/results/](docs/results/): fault injection, benchmarks, soak test |
 | AI usage | [docs/AI_LOG.md](docs/AI_LOG.md) (log), [docs/AI_RETROSPECTIVE.md](docs/AI_RETROSPECTIVE.md) |
@@ -340,8 +341,8 @@ backend/
     static/                web UI: index.html, app.js, style.css
   scripts/                 seed.py (register cameras), bench.py (benchmark), soak.py (hours-long run)
   tests/
-docs/                      report, demo script, AI usage log and retrospective, references,
-                           results, screenshots
+docs/                      report, runbook (commands, test cases), demo script, AI usage log
+                           and retrospective, references, results, screenshots
 ```
 
 ## Troubleshooting
