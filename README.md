@@ -55,34 +55,47 @@ browser: grid of tiles (static HTML/JS served by the backend, no build step)
 unzip Video_BE.zip && cp Video_BE/b1_streaming/*.mp4 videos/
 
 # 2. build and start rtsp-sim, db and backend (the backend runs the DB migrations on start)
-docker compose up -d --build
-docker compose ps                       # db and backend turn "healthy"
+docker compose up -d --build --wait     # returns once db and backend are "healthy"
+```
 
-# 3. register cameras through the API: their streams start within a second or two
+3. Register the cameras through the API; their streams start within a second or two.
+Choose one:
+
+```bash
+# a) 4 cameras on the original 1080p videos
 docker compose exec backend python scripts/seed.py --count 4
-# then open http://localhost:8000 (the web grid)
+
+# b) all 32 channels, on 640x360 sub-streams of the videos (made once, about 1.5 min)
+make substreams
+docker compose exec backend python scripts/seed.py --count 32 --suffix _sub
+```
+
+`make up32` runs step 2 and option b in one command. To grow from option a to 32 channels
+later: `make substreams`, then `seed.py --start 5 --count 28 --suffix _sub`.
+
+4. Open <http://localhost:8000> (the web grid), and check through the API:
+
+```bash
 curl -s localhost:8000/api/cameras/1/status | python3 -m json.tool
 curl -s -o cam01.jpg localhost:8000/api/cameras/1/snapshot      # latest image
 curl -s localhost:8000/api/system/metrics | python3 -m json.tool
-
-# 4. optional: look at a simulated camera from the host (or open the URL in VLC)
+# optional: look at a simulated camera from the host (or open the URL in VLC)
 ffprobe -v error -rtsp_transport tcp -show_entries stream=codec_name,width,height \
   rtsp://localhost:8554/cam01
-
-# 5. 32 channels: 640x360 sub-streams of the videos (about 1.5 min, with the backend image)
-make substreams
-docker compose exec backend python scripts/seed.py --start 5 --count 28 --suffix _sub
 ```
 
-The original videos are 1080p at 12–21 Mbit/s: a laptop with 4 cores decodes about 12 of
-them in real time (see Benchmarks). IP cameras offer a low-resolution second stream for
-multi-camera grids; `make substreams` makes such a copy of every video (`camNN_sub` in
-rtsp-sim), and 32 of those stream at 10 fps on the same laptop with a third of its CPU.
+Why 32 channels use sub-streams: the original videos are 1080p at 12–21 Mbit/s, and a laptop
+with 4 cores decodes about 12 of them in real time (16 saturate it, see Benchmarks); 32 of
+them would need about 10–13 cores at the measured 30–40 % of a core each. IP cameras offer a
+low-resolution second stream for multi-camera grids; `make substreams` makes such a copy of
+every video (`camNN_sub` in rtsp-sim), and 32 of those stream at 10 fps on the same laptop
+with a third of its CPU.
 
 ![32 cameras in the 6 × 6 layout](docs/screenshots/grid-32-channels.jpg)
 
 Swagger UI: <http://localhost:8000/docs>. Make targets wrap the same commands
-(`make up`, `make seed N=8`, `make test`, `make chaos`, `make logs`).
+(`make up`, `make up32`, `make seed N=8`, `make seed N=32 SUFFIX=_sub`, `make test`,
+`make chaos`, `make logs`).
 
 Camera URLs are opened from inside the backend container, so they use the Compose service
 name, `rtsp://rtsp-sim:8554/cam01`, not `localhost`.

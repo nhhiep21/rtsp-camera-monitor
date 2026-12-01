@@ -1,14 +1,21 @@
 # Shortcuts for the commands documented in README.md (each target is a plain docker compose call).
 N ?= 4
+START ?= 1
+SUFFIX ?=
 COUNT ?= 32
 VIDEO_DIR ?= videos
 PROFILE ?= sub
 CHANNELS ?= 8,16,24,32
 
-.PHONY: up down logs ps seed test lint chaos bench mediamtx-config substreams
+.PHONY: up up32 down logs ps seed test lint chaos bench mediamtx-config substreams
 
 up:  ## build and start the whole stack
 	docker compose up -d --build
+
+up32:  ## build, start, make the sub-streams and register 32 cameras on them (640x360)
+	docker compose up -d --build --wait
+	$(MAKE) substreams
+	$(MAKE) seed N=32 SUFFIX=_sub
 
 down:  ## stop the stack (the database volume is kept)
 	docker compose down
@@ -19,8 +26,8 @@ logs:
 ps:
 	docker compose ps
 
-seed:  ## register N simulated cameras through the REST API (default 4)
-	docker compose exec backend python scripts/seed.py --count $(N)
+seed:  ## register N simulated cameras through the REST API (default 4; SUFFIX=_sub: sub-streams)
+	docker compose exec backend python scripts/seed.py --start $(START) --count $(N) --suffix "$(SUFFIX)"
 
 test:
 	docker compose exec backend pytest
