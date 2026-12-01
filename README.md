@@ -9,7 +9,7 @@ reconnecting), FPS, latency and uptime, plus CPU / GPU / memory usage.
 > ingest with one ffmpeg process per camera, watchdog and automatic reconnect, settings
 > applied live without interruption, incidents with webhook alerts, the web grid with
 > per-tile frame rates over WebSockets, 32 channels, benchmarks, fault injection, report.
-> Pending: a check from a fresh copy.
+> Checked from a fresh copy of the project: build, start, 4 cameras connected, 76 tests passing.
 
 ![Web grid: 8 cameras, 3 × 3 layout](docs/screenshots/grid-3x3.jpg)
 
@@ -22,7 +22,6 @@ reconnecting), FPS, latency and uptime, plus CPU / GPU / memory usage.
 | Measurements | [docs/results/](docs/results/): fault injection, benchmarks, soak test |
 | AI usage | [docs/AI_LOG.md](docs/AI_LOG.md) (log), [docs/AI_RETROSPECTIVE.md](docs/AI_RETROSPECTIVE.md) |
 | References | [docs/REFERENCES.md](docs/REFERENCES.md) |
-| Plan | [docs/PLAN.md](docs/PLAN.md) (working notes, in Vietnamese) |
 
 ## Architecture
 
@@ -79,6 +78,8 @@ The original videos are 1080p at 12–21 Mbit/s: a laptop with 4 cores decodes a
 them in real time (see Benchmarks). IP cameras offer a low-resolution second stream for
 multi-camera grids; `make substreams` makes such a copy of every video (`camNN_sub` in
 rtsp-sim), and 32 of those stream at 10 fps on the same laptop with a third of its CPU.
+
+![32 cameras in the 6 × 6 layout](docs/screenshots/grid-32-channels.jpg)
 
 Swagger UI: <http://localhost:8000/docs>. Make targets wrap the same commands
 (`make up`, `make seed N=8`, `make test`, `make chaos`, `make logs`).
@@ -285,7 +286,7 @@ backend/
   scripts/                 seed.py (register cameras), bench.py (benchmark), soak.py (hours-long run)
   tests/
 docs/                      report, demo script, AI usage log and retrospective, references,
-                           plan, results, screenshots
+                           results, screenshots
 ```
 
 ## Troubleshooting
