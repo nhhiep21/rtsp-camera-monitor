@@ -13,6 +13,7 @@ import json
 import statistics
 import subprocess
 import time
+import urllib.error
 import urllib.request
 from collections import Counter
 from collections.abc import Callable
@@ -128,8 +129,15 @@ def signal_decoder(signal_name: str) -> dict:
 
 def bad_url() -> dict:
     created_at = time.monotonic()
-    camera = api("POST", "/api/cameras",
-                 {"name": "chaos-bad-url", "rtsp_url": "rtsp://rtsp-sim:8554/does-not-exist"})
+    try:
+        camera = api("POST", "/api/cameras",
+                     {"name": "chaos-bad-url", "rtsp_url": "rtsp://rtsp-sim:8554/does-not-exist"})
+    except urllib.error.HTTPError as err:
+        if err.code != 409:
+            raise
+        # e.g. MAX_CHANNELS (32) cameras already registered: no room for a test camera
+        return {"cameras": 0, "detected": "skipped", "recovered": "-", "reconnects": "-",
+                "error": f"no test camera: {json.load(err)['detail']}"}
     try:
         first = wait_all([camera["id"]], lambda c: (c.get("status") or {}).get("last_error")
                          is not None, created_at)

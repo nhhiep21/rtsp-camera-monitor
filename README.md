@@ -9,7 +9,7 @@ reconnecting), FPS, latency and uptime, plus CPU / GPU / memory usage.
 > ingest with one ffmpeg process per camera, watchdog and automatic reconnect, settings
 > applied live without interruption, incidents with webhook alerts, the web grid with
 > per-tile frame rates over WebSockets, 32 channels, benchmarks, fault injection, report.
-> Checked from a fresh copy of the project: build, start, 4 cameras connected, 76 tests passing.
+> Checked from a fresh copy of the project: build, start, 4 cameras connected, 78 tests passing.
 
 ![Web grid: 8 cameras, 3 × 3 layout](docs/screenshots/grid-3x3.jpg)
 
@@ -234,7 +234,49 @@ with 8 cameras ([docs/results/chaos.md](docs/results/chaos.md); earlier tuning r
 | new fps and size while streaming (`make chaos` → `reconfig`) | – | live after 2.6 s and 2.9 s (there and back), always connected |
 
 The slowest recoveries belong to cam03: fall2.mp4 has a keyframe only every 10.4 s, and a
-decoder needs a keyframe to produce its first image.
+decoder needs a keyframe to produce its first image. `bad-url` registers a test camera for
+about 15 s, so it is skipped when all `MAX_CHANNELS` cameras are in use.
+
+### Every state by hand
+
+One camera at a time, the others keep streaming. Follow its state changes and their reasons
+in a second terminal:
+
+```bash
+docker compose logs -f --tail 0 backend | grep 'camera=2 '
+```
+
+Then run these blocks one at a time (camera 2 here; any id from `GET /api/cameras` works):
+
+```bash
+API=localhost:8000/api/cameras/2
+cam_patch() { curl -s -o /dev/null -w '%{http_code}\n' -X PATCH $API -H 'Content-Type: application/json' -d "$1"; }
+
+# STOPPED, then CONNECTING -> CONNECTED in 1-2 s
+cam_patch '{"enabled": false}'
+cam_patch '{"enabled": true}'
+
+# CONNECTED -> DISCONNECTED -> RECONNECTING -> CONNECTED: a crashed decoder
+# (kill -STOP instead: a hung one, caught by the watchdog after 5 s)
+PID=$(curl -s $API/status | python3 -c 'import json,sys; print(json.load(sys.stdin)["process"]["pid"])')
+docker compose exec -T backend kill -KILL "$PID"
+
+# DISCONNECTED <-> RECONNECTING with backoff, and an incident after 10 s: a wrong path.
+# Disabled first, so that it applies at once (a running camera keeps its old stream for up
+# to 15 s: make-before-break). The URL is read first; seeded cameras have no password.
+URL=$(curl -s $API | python3 -c 'import json,sys; print(json.load(sys.stdin)["rtsp_url"])')
+cam_patch '{"enabled": false}'
+cam_patch '{"enabled": true, "rtsp_url": "rtsp://rtsp-sim:8554/no-such-path"}'
+# 15 s later, the right URL back: CONNECTED, and the incident is resolved
+cam_patch "{\"rtsp_url\": \"$URL\"}"
+
+# what was recorded, newest first
+curl -s "$API/events?limit=12" | python3 -c 'import json,sys; [print(e["ts"][11:19], e["type"], e["message"]) for e in json.load(sys.stdin)]'
+```
+
+The web UI shows the same: the tile's state and error (a disabled camera leaves the grid), a
+toast when the incident opens, and the event list. Every camera at once: stop or pause
+`rtsp-sim` as in the table above.
 
 ## Benchmarks
 
@@ -264,7 +306,7 @@ that sends the images (49 % of a core for 320 images/s at 32 channels). Full tab
 ## Tests
 
 ```bash
-docker compose exec backend pytest                    # 76 tests, about 30 s
+docker compose exec backend pytest                    # 78 tests, about 40 s
 docker compose exec backend ruff check --no-cache .
 ```
 

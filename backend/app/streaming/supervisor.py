@@ -194,12 +194,16 @@ class StreamSupervisor:
             seamless = False
         except WorkerStopped:  # stopped meanwhile (settings changed again, shutdown)
             return
-        if seamless and old.connected_since is not None:
+        was_live = old.connected_since is not None  # the old settings were streaming
+        if seamless and was_live:
             new.connected_since = old.connected_since  # no interruption, no new uptime
         camera_id = new.camera_id
-        self.workers[camera_id] = new  # viewers move over as soon as `old` stops
+        self.workers[camera_id] = new  # viewers move over as soon as old.stop() begins
         self._pending.pop(camera_id, None)
         self._takeovers.pop(camera_id, None)
+        # `new` changed state while pending, unseen by the alerts: an incident of the old
+        # settings closes here if the new ones work.
+        self.alerts.on_state(camera_id, new.state, new.last_error)
         self._retiring.add(old)  # if this task is cancelled during stop(), stop() finishes it
         await old.stop("replaced by new settings")
         self._retiring.discard(old)
@@ -212,8 +216,9 @@ class StreamSupervisor:
         if "rtsp_url" in changed:
             changed["rtsp_url"] = {k: mask_password(v) for k, v in changed["rtsp_url"].items()}
         if seamless:
+            note = ", without interruption" if was_live else ", the stream is back"
             event = StreamEvent("CONFIG_APPLIED", "info",
-                                f"new settings live after {took:.1f} s, without interruption",
+                                f"new settings live after {took:.1f} s{note}",
                                 {"changed": changed, "took_s": round(took, 2), "seamless": True})
         else:
             event = StreamEvent("CONFIG_APPLIED", "warning",

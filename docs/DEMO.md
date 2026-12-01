@@ -35,7 +35,7 @@ tabs for the end.
 | 3:05 | `docker compose unpause rtsp-sim`. Most tiles come back within a few seconds; cam03 can take 10–15 s, because its video has a keyframe only every 10.4 s. The alert terminal shows the incidents resolved | "Reconnection with backoff, with no manual step." |
 | 3:25 | Kill one decoder (commands below). Only that tile drops, and it is back after 2–3 s | "A crashed decoder affects only its own camera." |
 | 3:45 | Switch cam01–cam08 to their sub-streams, then add 23 more cameras (commands below). Choose the 6 × 6 layout and point at "Backend" in the header (the server, decoders included; "CPU" also counts this browser) | "No tile goes dark while it switches. With sub-streams, 32 channels at 10 fps take about two of this laptop's eight threads on the server side." |
-| 4:15 | Swagger UI; `/api/events`. Terminal: `make test` (76 passed; this part can be cut in editing) | "REST API, event log and 76 automated tests." |
+| 4:15 | Swagger UI; `/api/events`. Terminal: `make test` (78 passed; this part can be cut in editing) | "REST API, event log and 78 automated tests." |
 | 4:40 | `docs/REPORT.pdf`, the benchmark chart | "Measurements, limits and the scaling plan are in the report." |
 
 Kill one decoder (camera 2):
