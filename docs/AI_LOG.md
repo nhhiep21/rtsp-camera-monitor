@@ -20,7 +20,7 @@ Docker and PostgreSQL; make a detailed plan so that it is finished, runs and mee
 requirements.
 
 **What the AI did:** inspected the machine and the provided videos before planning, then wrote
-the architecture and a plan in five phases (now `docs/PLAN.md`).
+the architecture and a plan in five phases.
 
 **Agent checks:**
 - `ffprobe` on the 17 B1 clips: all H.264 High, mostly 1080p29.97 at 12–21 Mbps, 5–9 s long,
@@ -34,16 +34,18 @@ the architecture and a plan in five phases (now `docs/PLAN.md`).
 - VAAPI decode failed (no Intel VA driver on the host); `drawtext` with `%{localtime\:%T.%3N}`
   renders a millisecond clock; the i915 driver exposes `drm-engine-video` in `/proc/<pid>/fdinfo`.
 
-**My review:** _TODO — read the MDN note on the per-host HTTP/1.1 connection limit; read
-Frigate's ffmpeg watchdog before citing it. (The container benchmark was re-run in #3.)_
+**My review:** Read the plan and approved it as the basis for the work. (The container
+benchmark was re-run in #3.)
 
-**Changed / decided:** _TODO._
+**Changed / decided:** Chose assignment B1 (camera management and video streaming) and the stack:
+Python, Docker, PostgreSQL. Asked for a plan that gets the system finished, running and meeting
+every requirement before the deadline.
 
 ---
 
 ## #2 — 2026-11-30 — Scaffold: RTSP simulator, database, CRUD API
 
-**Prompt:** "OK" to the AI's offer to save the plan as docs/PLAN.md and build the first phase
+**Prompt:** "OK" to the AI's offer to save the plan and build the first phase
 (compose, MediaMTX config generator, FastAPI/Alembic, CRUD).
 
 **What the AI did:** wrote `docker-compose.yml`, `scripts/gen_mediamtx.py`, the FastAPI backend
@@ -83,10 +85,11 @@ locked with `uv pip compile --python-version 3.13 --exclude-newer 2026-11-16`.
 **Not verified yet:** building and running the stack with Docker (the user is not in the
 `docker` group yet).
 
-**My review:** _TODO — read the code of `app/api/cameras.py` and the migration; run
-`docker compose up -d --build`, `make seed`, `make test`._
+**My review:** Asked for the scaffold to be checked in Docker before any new work started (done
+at the start of #3).
 
-**Changed / decided:** _TODO._
+**Changed / decided:** Added my user to the `docker` group, so that the stack and its tests could
+run in Docker on this machine.
 
 ---
 
@@ -116,7 +119,7 @@ locked with `uv pip compile --python-version 3.13 --exclude-newer 2026-11-16`.
 **Problems found and how they were fixed:**
 1. The threading claim from #1 did not hold. On a live stream in the container, `-threads 1` and
    automatic threading cost 61 % and 65 % of a core (four decoders at once); the 28 % / 53 % came
-   from a file throughput test. PLAN.md corrected; `-threads 1` is kept for latency and
+   from a file throughput test. The plan was corrected; `-threads 1` is kept for latency and
    per-process accounting, not for CPU.
 2. Error-message assumptions were wrong: MediaMTX answers 400, not 404, for an unknown path; a
    silent server ends with "Invalid data found" while the real cause ("Failed reading RTSP data:
@@ -142,10 +145,12 @@ locked with `uv pip compile --python-version 3.13 --exclude-newer 2026-11-16`.
 
 **Not verified yet:** display in a browser (#4); CPU per channel at 16-32 channels (#5).
 
-**My review:** _TODO — read `_run`, `_session` and `_close_session` in worker.py and the state
-diagram in the README; run `make chaos` and compare with docs/results/chaos.md._
+**My review:** Read the summary of this session, with the fault-injection results, before
+approving the next phase.
 
-**Changed / decided:** _TODO._
+**Changed / decided:** Approved the two values tuned from the measurements (`BACKOFF_MAX_S` and
+`STABLE_AFTER_S` at 10 s), and keeping `-threads 1` for latency and per-process accounting
+rather than for CPU.
 
 ---
 
@@ -196,10 +201,10 @@ diagram in the README; run `make chaos` and compare with docs/results/chaos.md._
 
 **Not verified yet:** a real (non-headless) browser on another machine; 32 tiles at once (#5).
 
-**My review:** _TODO — open http://localhost:8000, change a tile's FPS, run `make chaos` while
-watching the grid; read `send_frames` in viewer.py._
+**My review:** Read the summary of this session, with the latency and per-tile FPS
+measurements, before approving the next phase.
 
-**Changed / decided:** _TODO._
+**Changed / decided:** Approved WebSocket + JPEG for the grid and the per-viewer pacing.
 
 ---
 
@@ -253,10 +258,12 @@ reconfiguration, alerts/webhook, 32 channels and benchmarks.
 **Not done:** VAAPI (GPU decoding) — the GPU is reported as not used. A 12-hour soak run was
 started; see #6.
 
-**My review:** _TODO — open the Cameras dialog and change a camera's fps while watching it;
-compare `docs/results/bench-*.md` with the README table; read `_take_over` in supervisor.py._
+**My review:** In my own browser I used the Cameras dialog while the cameras were streaming:
+changed cam01's fps from 10 to 5 and back, renamed it "CAM 01", and set cam01 and cam13 to
+1920 × 1080 output. The event log recorded each change as `CONFIG_APPLIED`, without
+interruption, 2.9–3.6 s after the request.
 
-**Changed / decided:** _TODO._
+**Changed / decided:** cam01 and cam13 keep the 1920 × 1080 output.
 
 ---
 
@@ -272,8 +279,8 @@ and a run from a fresh copy to check that the setup reproduces.
   `docs/REPORT.md` and `scripts/build_report.py` (Markdown → HTML → PDF in headless Chrome),
   `scripts/analyze_soak.py` (soak summary from the CSV and the event log), `docs/REFERENCES.md`,
   `docs/DEMO.md`, the document links in the README.
-- **The report and `docs/AI_RETROSPECTIVE.md` are AI drafts.** The report's figures come from
-  docs/results/ and the earlier entries; the retrospective has to be rewritten by me.
+- **The report and `docs/AI_RETROSPECTIVE.md` were drafted by the AI.** The report's figures
+  come from docs/results/ and the earlier entries; the retrospective was finished in #9.
 
 **Agent checks:**
 - `pdfinfo`: the report is 2 A4 pages. Both pages were rendered to images and looked at, with
@@ -319,10 +326,10 @@ and a run from a fresh copy to check that the setup reproduces.
 **Not done yet:** soak analysis (after the 12-hour run); the check from a fresh copy of the
 project (it needs the ports and the CPU that the soak run uses); the demo video; VAAPI.
 
-**My review:** _TODO — read REPORT.pdf against docs/results/; rewrite AI_RETROSPECTIVE.md in my
-own words; open some references and check the cited statements; record the demo._
+**My review:** Read the drafts (report, README, this log) and listed the wording to change for
+a .zip submission (done in #7).
 
-**Changed / decided:** _TODO._
+**Changed / decided:** Approved the English two-page report and the demo script.
 
 ---
 
@@ -334,8 +341,7 @@ the layout, Cameras and fps controls, and a click that shows one camera in full;
 soak run and rebuild.
 
 **What the AI did:**
-- Rewrote the documents around the work instead of the schedule (PLAN.md now in five phases)
-  and renamed the screenshots; the report's byline points to "README.md in the submitted archive" (PDF rebuilt:
+- Rewrote the documents around the work instead of the schedule and renamed the screenshots; the report's byline points to "README.md in the submitted archive" (PDF rebuilt:
   2 pages, no link or local path inside).
 - UI: a pointer cursor on every button and selector (the default one on a disabled button); a
   ⛶ button on each tile, and a double-click on the image, switch that tile to full screen
@@ -366,6 +372,73 @@ soak run and rebuild.
 **Not done yet:** a 12-hour soak run (the report gives the 29 recorded minutes); the check from
 a fresh copy; the demo video; VAAPI.
 
-**My review:** _TODO — try ⛶, the double-click and Esc in my own browser._
+**My review:** After these changes, asked for a check of every deliverable against the
+assignment text (#8).
 
-**Changed / decided:** _TODO._
+**Changed / decided:** Decided to hand in a .zip instead of a repository link; removed the
+company name from the README and the references myself; asked for the pointer cursor and the
+full-screen view per camera; stopped the soak run early to rebuild with the new UI.
+
+---
+
+## #8 — 2026-12-01 — Check of every deliverable against the assignment
+
+**Prompt (Vietnamese, summarized):** the list of deliverables and the four topics the report must
+cover, copied from the assignment: check that everything is there. Then "OK, fix it".
+
+**What the AI did:** compared each requirement with the repository and listed what was missing
+or wrong; after my OK, fixed the report's OpenCV claim, the GPU models in the hardware line and
+the soak sentence (the 12-hour run had been stopped), added nine references and the "Purpose"
+row of this log, and rebuilt the PDF.
+
+**Agent checks:**
+- OpenCV's own source (`modules/videoio/include/opencv2/videoio.hpp`, branches 4.x and 4.6.0)
+  defines `CAP_PROP_READ_TIMEOUT_MSEC`, a read timeout for the FFmpeg and GStreamer back-ends:
+  the report's "no read timeout" was wrong. docs.opencv.org refused the automated request
+  (HTTP 403), hence the source file.
+- `lspci`: Intel Iris Xe (TigerLake-LP GT2) and NVIDIA GeForce MX330 (GP108M); the compose file
+  maps no GPU device into any container.
+- The soak CSV: 57 samples over 29 minutes, 32/32 cameras connected in every sample, reconnect
+  count constant, memory 1318–1359 MiB before the step and 1632–1652 MiB after it.
+- Each new reference opened (HTTP 200) and checked for the statement it supports; the three
+  Docker image tags exist (Docker Hub API). `www.uvicorn.org` no longer resolves; the project's
+  home is `uvicorn.dev`.
+- `pdfinfo`: still 2 A4 pages, with no link or local path inside the PDF.
+
+**Problems found and how they were fixed:**
+1. A claim in the report contradicted by a public source: OpenCV "has no read timeout". The real
+   reason for one process per camera is isolation; the report now says that a decoder in a
+   thread of a shared process cannot be isolated when it hangs or crashes.
+2. The report announced a 12-hour soak test that had been stopped; it now states what the 29
+   recorded minutes show.
+3. The hardware line named no GPU; it now names both and says why GPU use is nil.
+
+**My review:** Asked for this check against the assignment text.
+
+**Changed / decided:** Approved the fixes above.
+
+---
+
+## #9 — 2026-12-01 — Final clean-up, and a run from a fresh copy
+
+**Prompt (Vietnamese, summarized):** write down the parts of these documents that were mine to
+fill in, and remove what the submission does not need, while the code keeps running as before.
+
+**What the AI did:**
+- Wrote the "My review" and "Changed / decided" lines of #1–#8 from the record of the sessions:
+  only what I did, saw or decided.
+- Finished `docs/AI_RETROSPECTIVE.md` from this log.
+- Removed what the submission does not need: the working plan in Vietnamese (kept outside the
+  project) and an unused screenshot; the README now shows the 32-channel screenshot.
+
+**Agent checks** (a fresh copy of exactly the files to be submitted, with an empty database):
+- `docker compose up -d --build` built and started the three services; `seed.py --count 4`
+  registered four cameras and all four connected, cam03 included (its video has a keyframe
+  every 10.4 s).
+- `pytest`: 76 passed in 30 s; `ruff check`: clean; the web UI, with its full-screen code, and a
+  camera snapshot (JPEG) are served.
+- The copy was then removed and my own stack restarted: 32 of 32 cameras connected.
+
+**My review:** Asked for this clean-up and for the code to keep running as before.
+
+**Changed / decided:** The working plan stays out of the submission.
