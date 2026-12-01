@@ -442,3 +442,58 @@ fill in, and remove what the submission does not need, while the code keeps runn
 **My review:** Asked for this clean-up and for the code to keep running as before.
 
 **Changed / decided:** The working plan stays out of the submission.
+
+---
+
+## #10 — 2026-12-01 — 32 cameras from the install guide; every camera state by hand
+
+**Prompt (Vietnamese, summarized):** can the install guide start 32 cameras at once? Then: do
+the documents have the commands to test every state of a camera?
+
+**What the AI did:**
+- Added `make up32` (build, make the sub-streams, register 32 cameras on them) and a choice of
+  4 or 32 cameras in the README's Quick start, with the reason why 32 channels use the
+  640 × 360 sub-streams on this laptop.
+- Found that the documents showed the failures (`make chaos`, the demo script) but neither
+  STOPPED nor a way to watch one camera's states, and wrote "Every state by hand" in the
+  README: one camera followed in the backend log, each state reached with one command
+  (disable and enable, kill its ffmpeg, a wrong path that opens an incident, the right URL
+  back).
+- Running those commands exposed three bugs in its own earlier code (below); the two in the
+  backend now have regression tests that fail on the old code.
+
+**Agent checks:**
+- Fresh copy, empty database: `make up32` registered cam01–cam32 on their sub-streams, and all
+  32 connected 16 s after the command (sub-streams already made; making them takes 84 s).
+- The README commands, run verbatim on camera 2 of a fresh copy with 4 cameras: every state
+  in the log with its reason, `INCIDENT_OPENED` 10 s after the wrong path, `INCIDENT_RESOLVED`
+  1 s after the right URL was back.
+- One viewer of camera 2 on the live 32-camera stack, fps changed back and forth: longest gap
+  between two images 0.20–0.88 s over 4 changes before the fix, 0.20–0.21 s over 6 after
+  (0.2 s is the frame interval at 5 fps).
+- `pytest`: 78 passed, four full runs in a row and once more in the fresh copy; `ruff check`:
+  clean.
+
+**Problems found and how they were fixed:**
+1. An incident never closed when a PATCH brought the stream back. The new ffmpeg connects
+   while it waits to take over, when its state changes are not reported, and the takeover did
+   not tell the alerts either. Seen on camera 2: stream back after 0.9 s, no
+   `INCIDENT_RESOLVED` in the next 19 s, so the webhook would never hear of the recovery. The
+   takeover now passes the new worker's state to the alerts.
+2. Viewers waited for the old ffmpeg to exit before moving to the new one, although the README
+   said they move as soon as its first image is out: up to 0.88 s without an image on the live
+   stack, and up to the 2 s kill timeout when ffmpeg ignores SIGTERM. It was also why a timing
+   test failed in 2 of 5 full runs. `stop()` now sends the viewers away before it stops
+   ffmpeg.
+3. `make chaos` stopped with HTTP 409 on a stack with 32 cameras: `bad-url` adds a test camera,
+   and the limit is 32. It is now skipped, with the reason.
+
+The first version of the new incident test was itself flaky: it polled for DISCONNECTED, a
+state that can last only a few milliseconds; it now waits for `failed_attempts`. And after such
+a fix, `CONFIG_APPLIED` said "without interruption" for a camera that had been down; it now
+says "the stream is back".
+
+**My review:** Asked whether the install guide could start 32 cameras at once, and whether the
+documents had the commands to test every camera state.
+
+**Changed / decided:** Wanted all 32 channels configurable straight from the install guide.

@@ -97,6 +97,7 @@ class CameraWorker:
         self.frames_total = 0
         self._ingest_rate = RateMeter()
         self._frame_ready = asyncio.Event()
+        self._stopping = False  # set when stop() begins: no more images from this worker
         self._stderr_tail: deque[str] = deque(maxlen=STDERR_TAIL_LINES)
         self._down_since: datetime | None = None
         self._last_logged_failure: str | None = None
@@ -109,8 +110,12 @@ class CameraWorker:
     async def stop(self, reason: str) -> None:
         """Stop ffmpeg and the worker for good; the final state is STOPPED.
 
+        Viewers are sent away first: they move to the camera's new worker at once instead of
+        waiting until ffmpeg has exited (up to kill_timeout_s if it ignores SIGTERM).
         Safe to call again: if a previous call was interrupted (cancelled), the next one
         finishes the cleanup."""
+        self._stopping = True
+        self._wake_waiters()  # viewers waiting here look for the camera's new worker
         if self._task is not None:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
@@ -119,17 +124,21 @@ class CameraWorker:
         if self.state is not StreamState.STOPPED:
             event = StreamEvent("STREAM_STOPPED", "info", f"stream stopped: {reason}")
             self._set_state(StreamState.STOPPED, event)
-            self._wake_waiters()  # viewers waiting here look for the camera's new worker
 
     @property
     def stopped(self) -> bool:
         return self.state is StreamState.STOPPED
 
+    @property
+    def stopping(self) -> bool:
+        """stop() has begun (or finished): this worker sends no more images."""
+        return self._stopping
+
     async def wait_frame(self, after_seq: int = 0) -> Frame:
         """The newest image with seq > after_seq, waiting for it if necessary.
-        Raises WorkerStopped once the worker is stopped."""
+        Raises WorkerStopped once stop() has begun."""
         while (frame := self.latest) is None or frame.seq <= after_seq:
-            if self.stopped:
+            if self._stopping:
                 raise WorkerStopped
             await self._frame_ready.wait()
         return frame

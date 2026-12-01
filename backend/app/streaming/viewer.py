@@ -48,7 +48,7 @@ async def send_frames(
         current = current_worker()
         if current is not worker:  # first pass, new settings applied, camera disabled
             worker, last_seq = current, 0
-        if worker is None or worker.stopped:
+        if worker is None or worker.stopping:
             await asyncio.sleep(WORKER_POLL_S)
             continue
         try:
