@@ -47,21 +47,6 @@ def silent_source(config: StreamConfig, settings: Settings) -> list[str]:
     return [sys.executable, "-c", "import time; time.sleep(60)"]
 
 
-def stubborn_source(config: StreamConfig, settings: Settings) -> list[str]:
-    """Images at the camera's fps from a process that ignores SIGTERM, like an ffmpeg stuck
-    in a write: stopping it takes kill_timeout_s, then SIGKILL."""
-    code = (
-        "import signal, sys, time\n"
-        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-        "image = b'\\xff\\xd8' + bytes(1000) + b'\\xff\\xd9'\n"
-        "while True:\n"
-        "    sys.stdout.buffer.write(image)\n"
-        "    sys.stdout.buffer.flush()\n"
-        f"    time.sleep({1 / config.fps})\n"
-    )
-    return [sys.executable, "-c", code]
-
-
 async def wait_until(predicate: Callable[[], bool], timeout_s: float = 10.0) -> None:
     """Poll the state under test (polling is the point here, hence the noqa)."""
     async with asyncio.timeout(timeout_s):

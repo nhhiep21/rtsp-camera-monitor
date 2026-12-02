@@ -12,7 +12,7 @@ Runs detached in the compose network with the backend image:
 `docker ps` lists it as unhealthy: it inherits the backend's healthcheck, which polls an API
 this container does not run. `docker rm -f soak` stops it early.
 
-Every 10 minutes one camera gets a new fps (make-before-break takeover), every 30 minutes
+Every 10 minutes one camera gets a new fps (its ffmpeg restarts), every 30 minutes
 another one is disabled for 20 s: the code paths that start and stop processes.
 """
 
@@ -49,7 +49,7 @@ async def disrupt(api: Api, ids: list[int]) -> None:
         await asyncio.sleep(600)
         camera_id = ids[tick % len(ids)]
         camera = await asyncio.to_thread(api.call, "GET", f"/api/cameras/{camera_id}")
-        fps = 8 if camera["fps"] == 10 else 10  # always a real change, so always a takeover
+        fps = 8 if camera["fps"] == 10 else 10  # always a real change, so always a restart
         await asyncio.to_thread(api.call, "PATCH", f"/api/cameras/{camera_id}", {"fps": fps})
         print(f"{time.strftime('%H:%M:%S')} camera {camera_id}: fps {fps}", flush=True)
         if tick % 3 == 0:

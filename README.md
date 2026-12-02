@@ -6,10 +6,10 @@ them to a web grid with per-tile FPS, per-channel health (connected / disconnect
 reconnecting), FPS, latency and uptime, plus CPU / GPU / memory usage.
 
 > **Status.** Done: RTSP camera simulator, camera CRUD API and management screen, stream
-> ingest with one ffmpeg process per camera, watchdog and automatic reconnect, settings
-> applied live without interruption, incidents with webhook alerts, the web grid with
+> ingest with one ffmpeg process per camera, watchdog and automatic reconnect, new settings
+> applied at once to the running stream, an event log with on-screen alerts, the web grid with
 > per-tile frame rates over WebSockets, 32 channels, benchmarks, fault injection, report.
-> Checked from a fresh copy of the project: build, start, 4 cameras connected, 78 tests passing.
+> Checked from a fresh copy of the project: build, start, 4 cameras connected, 71 tests passing.
 
 ![Web grid: 8 cameras, 3 × 3 layout](docs/screenshots/grid-3x3.jpg)
 
@@ -123,19 +123,14 @@ CONNECTING ─first image─► CONNECTED ─(no image for 5 s | ffmpeg exits)�
 - **Status** (`GET /api/cameras/{id}/status`): state, uptime, ingest FPS, reconnect count,
   failed attempts, next retry, last error (e.g. `unreachable: Connection refused`), source
   codec/size/fps, and the ffmpeg process's CPU and memory.
-- **Events** (`GET /api/events`): `STREAM_UP` (with time to first image and downtime),
-  `STREAM_DOWN` (with the reason), `CONNECT_FAILED` (once per distinct error, not per retry),
-  `STREAM_STOPPED`, `CONFIG_APPLIED`, `INCIDENT_OPENED` / `INCIDENT_RESOLVED`, plus the CRUD
-  audit events.
-- **New settings without interruption** (make-before-break): a PATCH of the URL, size or fps
-  starts a second ffmpeg next to the running one; viewers move to it as soon as its first image
-  is out, then the old one stops. The stream stays connected and keeps its uptime;
-  `CONFIG_APPLIED` records how long it took. Settings that never produce an image are applied
-  after the first-frame timeout anyway, with a warning, so the error shows.
-- **Incidents and alerts**: a camera down for `ALERT_AFTER_S` (10 s) opens an incident,
-  its recovery closes it; shorter blips stay in the event log only. Both are POSTed as JSON to
-  `ALERT_WEBHOOK_URL` when set (try it with `python3 scripts/alert_sink.py` and
-  `ALERT_WEBHOOK_URL=http://host.docker.internal:9099/alerts docker compose up -d`).
+- **Incidents are events** (`GET /api/events`, kept in PostgreSQL): `STREAM_DOWN` (a stream
+  lost, with the reason: no image for 5 s, ffmpeg exited...), `CONNECT_FAILED` (once per
+  distinct error, not per retry), `STREAM_UP` (with time to first image and downtime),
+  `STREAM_STOPPED`, plus the CRUD audit events. The web UI shows each one in its event list
+  and raises an alert (a toast) when a stream drops or comes back.
+- **New settings apply at once**: a PATCH of the URL, size or fps restarts that camera's
+  ffmpeg with them (`STREAM_STOPPED` "new settings", then `STREAM_UP`); its viewers stay
+  connected and get the new stream after 1–3 s. The reconnect count is kept.
 
 ## Web UI
 
@@ -215,8 +210,6 @@ Environment variables, all optional (put them in `.env`, see `.env.example`):
 | `RTSP_TIMEOUT_S` | `5` | socket I/O timeout inside ffmpeg |
 | `BACKOFF_MAX_S` / `STABLE_AFTER_S` | `10` / `10` | reconnect backoff cap; reset after this long connected |
 | `JPEG_QUALITY` | `5` | grid images, 2 (best) to 31 (smallest) |
-| `ALERT_AFTER_S` | `10` | a stream down this long opens an incident |
-| `ALERT_WEBHOOK_URL` | – | POSTed as JSON when an incident opens or closes |
 | `LOG_LEVEL` | `INFO` | backend log level |
 
 ## Fault injection
@@ -227,12 +220,12 @@ with 8 cameras ([docs/results/chaos.md](docs/results/chaos.md); earlier tuning r
 
 | Scenario | Detected after | Recovered after (median / max) |
 |---|---|---|
-| `docker compose stop rtsp-sim` (server down) | 0.4 s | 4.1 / 11.7 s after restart |
-| `docker compose pause rtsp-sim` (TCP open, no data) | 5.2 s | 2.1 / 15.6 s after unpause |
-| `kill -KILL` one ffmpeg (decoder crash) | 0.2 s | 2.5 s |
+| `docker compose stop rtsp-sim` (server down) | 0.3 s | 3.7 / 18.6 s after restart |
+| `docker compose pause rtsp-sim` (TCP open, no data) | 5.1 s | 2.0 / 15.5 s after unpause |
+| `kill -KILL` one ffmpeg (decoder crash) | 0.3 s | 3.4 s |
 | `kill -STOP` one ffmpeg (decoder hang) | 5.3 s | 9.4 s |
 | wrong RTSP path | 0.2 s | stays down: `Server returned 400 Bad Request`, one event |
-| new fps and size while streaming (`make chaos` → `reconfig`) | – | live after 2.6 s and 2.9 s (there and back), always connected |
+| new fps and size while streaming (`make chaos` → `reconfig`) | – | streaming again after 2.7 s and 2.3 s (there and back): the camera's ffmpeg restarts |
 
 The slowest recoveries belong to cam03: fall2.mp4 has a keyframe only every 10.4 s, and a
 decoder needs a keyframe to produce its first image. `bad-url` registers a test camera for
@@ -262,13 +255,11 @@ cam_patch '{"enabled": true}'
 PID=$(curl -s $API/status | python3 -c 'import json,sys; print(json.load(sys.stdin)["process"]["pid"])')
 docker compose exec -T backend kill -KILL "$PID"
 
-# DISCONNECTED <-> RECONNECTING with backoff, and an incident after 10 s: a wrong path.
-# Disabled first, so that it applies at once (a running camera keeps its old stream for up
-# to 15 s: make-before-break). The URL is read first; seeded cameras have no password.
+# DISCONNECTED <-> RECONNECTING with backoff: a wrong path (the new URL applies at once:
+# the camera's ffmpeg restarts with it). The URL is read first; seeded cameras have no password.
 URL=$(curl -s $API | python3 -c 'import json,sys; print(json.load(sys.stdin)["rtsp_url"])')
-cam_patch '{"enabled": false}'
-cam_patch '{"enabled": true, "rtsp_url": "rtsp://rtsp-sim:8554/no-such-path"}'
-# 15 s later, the right URL back: CONNECTED, and the incident is resolved
+cam_patch '{"rtsp_url": "rtsp://rtsp-sim:8554/no-such-path"}'
+# the right URL back: CONNECTED again
 cam_patch "{\"rtsp_url\": \"$URL\"}"
 
 # what was recorded, newest first
@@ -276,8 +267,9 @@ curl -s "$API/events?limit=12" | python3 -c 'import json,sys; [print(e["ts"][11:
 ```
 
 The web UI shows the same: the tile's state and error (a disabled camera leaves the grid), a
-toast when the incident opens, and the event list. Every camera at once: stop or pause
-`rtsp-sim` as in the table above.
+toast when the stream drops and when it is back, and the event list. Every camera at once:
+stop or pause `rtsp-sim` as in the table above. Every case, with the results of a run:
+[docs/RUNBOOK.md](docs/RUNBOOK.md).
 
 ## Benchmarks
 
@@ -307,14 +299,14 @@ that sends the images (49 % of a core for 320 images/s at 32 channels). Full tab
 ## Tests
 
 ```bash
-docker compose exec backend pytest                    # 78 tests, about 40 s
+docker compose exec backend pytest                    # 71 tests, about 25 s
 docker compose exec backend ruff check --no-cache .
 ```
 
 Unit tests (JPEG splitter, backoff, ffmpeg command and error parsing with real FFmpeg output,
 per-viewer pacing), worker tests with real ffmpeg processes (test pattern source, process
-exit, frozen process, no image), supervisor tests, API tests against PostgreSQL (migrated
-with Alembic) and end-to-end WebSocket tests.
+exit, frozen process, no image), supervisor tests (start, restart with new settings, stop),
+API tests against PostgreSQL (migrated with Alembic) and end-to-end WebSocket tests.
 
 ## Project layout
 
@@ -322,9 +314,8 @@ with Alembic) and end-to-end WebSocket tests.
 docker-compose.yml         rtsp-sim, db, backend
 rtsp-sim/mediamtx.yml      simulator config, generated by scripts/gen_mediamtx.py
 scripts/                   gen_mediamtx.py (simulator config), make_substreams.sh,
-                           chaos.py (fault injection), alert_sink.py (webhook receiver),
-                           plot_results.py (report chart), build_report.py (report PDF),
-                           analyze_soak.py (soak run summary)
+                           chaos.py (fault injection), plot_results.py (report chart),
+                           build_report.py (report PDF), analyze_soak.py (soak run summary)
 backend/
   Dockerfile               Python 3.13 + ffmpeg; runs `alembic upgrade head`, then uvicorn
   requirements*.in/.txt    top-level dependencies / locked versions

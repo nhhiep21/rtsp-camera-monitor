@@ -6,8 +6,8 @@
 
 Writes docs/results/soak.md. The run injects no faults: it only changes one camera's fps every
 10 minutes and restarts one camera every 30 (backend/scripts/soak.py). Memory that keeps
-growing is a leak; a stream that goes down, a failed connection or an incident during the run
-is a fault that nobody caused.
+growing is a leak; a stream that goes down or a failed connection during the run is a fault
+that nobody caused.
 """
 
 import argparse
@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "docs" / "results"
 WARMUP_MIN = 60  # left out of the memory trend: startup and first allocations
-UNPLANNED = ("STREAM_DOWN", "CONNECT_FAILED", "INCIDENT_OPENED")
+UNPLANNED = ("STREAM_DOWN", "CONNECT_FAILED")
 
 
 def parse_time(value: str) -> datetime:
@@ -58,6 +58,17 @@ def events(api: str, since: datetime, until: datetime) -> list[dict]:
     if len(found) == 1000 and window and window[-1] is found[-1]:
         raise SystemExit("more than 1000 events in the run: the oldest ones were not fetched")
     return window[::-1]
+
+
+def back_after(log: list[dict], reason: str) -> list[float]:
+    """Seconds from each "stream stopped: <reason>" to the next STREAM_UP of that camera."""
+    times, stopped_at = [], {}
+    for e in log:  # oldest first
+        if e["type"] == "STREAM_STOPPED" and e["message"] == f"stream stopped: {reason}":
+            stopped_at[e["camera_id"]] = parse_time(e["ts"])
+        elif e["type"] == "STREAM_UP" and e["camera_id"] in stopped_at:
+            times.append((parse_time(e["ts"]) - stopped_at.pop(e["camera_id"])).total_seconds())
+    return times
 
 
 def spread(values: list[float]) -> str:
@@ -105,10 +116,8 @@ def main() -> None:
     updates = [e["data"] or {} for e in log if e["type"] == "CAMERA_UPDATED"]
     fps_changes = sum("fps" in data for data in updates)
     disabled = sum(data.get("enabled", {}).get("new") is False for data in updates)
-    applied = [e["data"] for e in log if e["type"] == "CONFIG_APPLIED"]
-    seamless = sum(bool(data.get("seamless")) for data in applied)
-    ups = [e["data"] or {} for e in log if e["type"] == "STREAM_UP"]
-    started_up = [data["time_to_first_frame_s"] for data in ups if "downtime_s" not in data]
+    restarted = back_after(log, "new settings")
+    re_enabled = back_after(log, "camera disabled")
     unplanned = [e for e in log if e["type"] in UNPLANNED]
     by_run = ((lambda kind: f" ({actions[kind]} by the run)") if actions is not None
               else (lambda kind: ""))
@@ -128,19 +137,18 @@ def main() -> None:
                                     f"min {min(r['delivered_fps'] for r in rows):.1f}"),
         ("Every enabled camera connected", f"in {connected} of {len(rows)} samples"
          + (f"; otherwise at most {missing:.0f} not connected" if missing else "")),
-        ("ffmpeg processes", (f"up to {extra:.0f} more than the enabled cameras (a takeover runs "
-                              "two for a moment)" if extra > 0 else
-                              "never more than the enabled cameras")
+        ("ffmpeg processes", (f"up to {extra:.0f} more than the enabled cameras" if extra > 0
+                              else "never more than the enabled cameras")
          + f"; {end['ffmpeg_processes']:.0f} for {end['enabled']:.0f} at the end"),
         ("CPU, median", f"host {median(rows, 'host_cpu'):.0f} % of all threads; backend "
                         f"{median(rows, 'backend_cpu'):.0f} % of a core, of which the API "
                         f"process {median(rows, 'api_cpu'):.0f} %"),
-        ("fps changes", f"{fps_changes} requested{by_run('fps')}, {len(applied)} applied, "
-                        f"{seamless} without interruption; live after "
-                        + spread([data["took_s"] for data in applied])),
+        ("fps changes", f"{fps_changes} requested{by_run('fps')}, {len(restarted)} applied by "
+                        "restarting the camera's ffmpeg; streaming again after "
+                        + spread(restarted)),
         ("Restarts (disabled for 20 s)",
-         f"{disabled} disabled{by_run('restart')}, {counts['STREAM_STOPPED']} stopped, "
-         f"{len(started_up)} started again; first image after {spread(started_up)}"),
+         f"{disabled} disabled{by_run('restart')}, {len(re_enabled)} streaming again after "
+         f"{spread(re_enabled)}"),
         ("Unplanned events", ", ".join(f"{kind} {counts[kind]}" for kind in UNPLANNED)),
     ]
     span = f"{since.astimezone():%Y-%m-%d %H:%M} to " + (

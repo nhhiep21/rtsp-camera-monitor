@@ -12,8 +12,7 @@ can be spoken or added as captions.
 ```bash
 docker compose down -v                  # empty database: start as a reviewer would
 make substreams                         # once, if videos/sub/ is missing (about 1.5 min)
-python3 scripts/alert_sink.py           # in a second terminal: prints every webhook call
-ALERT_WEBHOOK_URL=http://host.docker.internal:9099/alerts docker compose up -d --build
+docker compose up -d --build
 docker compose ps                       # wait until db and backend are "healthy"
 ```
 
@@ -30,12 +29,12 @@ tabs for the end.
 | 0:45 | Browser, 3 × 3 grid. Point at one tile (state, `in` / `out` images per second, latency, uptime, reconnects, CPU of its ffmpeg), then at the header (channels per state, CPU, RAM, GPU) | "Every tile shows the state of its stream, the images per second out of ffmpeg and into the browser, the latency and the uptime." |
 | 1:10 | Set one tile's selector to 2 fps: its `out` drops to 2, `in` stays at 10. Then ⛶ on that tile (or a double-click on it): the camera fills the screen; Esc returns to the grid | "Each tile has its own frame rate. An image is encoded once and sent at each viewer's rate. Any camera can go full screen." |
 | 1:30 | **Cameras** dialog: add `demo` with `rtsp://viewer:secret@rtsp-sim:8554/cam09_sub`. It appears in the grid; the table shows `viewer:***` | "Cameras can be added, edited and deleted here. A password is never shown or sent back." |
-| 2:00 | Edit cam01: fps 10 → 5, size 640 × 360 → 320 × 180. The tile keeps playing; about 3 s later the event list shows "new settings live after … s, without interruption" | "New settings apply without an interruption: a second ffmpeg takes over once it has an image." |
-| 2:30 | Terminal: `docker compose pause rtsp-sim`. Within about 5 s every tile turns Reconnecting with the reason, and one toast appears. About 10 s later the alert terminal prints the incidents | "A frozen server keeps the TCP connection open, so the watchdog waits for the next image. A stream down for 10 s opens an incident, and the webhook is called." |
-| 3:05 | `docker compose unpause rtsp-sim`. Most tiles come back within a few seconds; cam03 can take 10–15 s, because its video has a keyframe only every 10.4 s. The alert terminal shows the incidents resolved | "Reconnection with backoff, with no manual step." |
+| 2:00 | Edit cam01: fps 10 → 5, size 640 × 360 → 320 × 180. The tile pauses for 1–3 s and comes back smaller and at 5 fps; the event list shows "stream stopped: new settings", then "stream up" | "New settings apply at once: the camera's ffmpeg restarts with them, and the viewers stay connected." |
+| 2:30 | Terminal: `docker compose pause rtsp-sim`. Within about 5 s every tile turns Reconnecting with the reason, a toast appears and the event list fills with "stream lost: stalled: no image for 5 s" | "A frozen server keeps the TCP connection open, so the watchdog waits for the next image. Each drop is an incident, kept in the event log and shown as an alert." |
+| 3:05 | `docker compose unpause rtsp-sim`. Most tiles come back within a few seconds; cam03 can take 10–15 s, because its video has a keyframe only every 10.4 s. A toast says "back online" | "Reconnection with backoff, with no manual step." |
 | 3:25 | Kill one decoder (commands below). Only that tile drops, and it is back after 2–3 s | "A crashed decoder affects only its own camera." |
-| 3:45 | Switch cam01–cam08 to their sub-streams, then add 23 more cameras (commands below). Choose the 6 × 6 layout and point at "Backend" in the header (the server, decoders included; "CPU" also counts this browser) | "No tile goes dark while it switches. With sub-streams, 32 channels at 10 fps take about two of this laptop's eight threads on the server side." |
-| 4:15 | Swagger UI; `/api/events`. Terminal: `make test` (78 passed; this part can be cut in editing) | "REST API, event log and 78 automated tests." |
+| 3:45 | Switch cam01–cam08 to their sub-streams, then add 23 more cameras (commands below). Choose the 6 × 6 layout and point at "Backend" in the header (the server, decoders included; "CPU" also counts this browser) | "Each camera restarts on its sub-stream. With sub-streams, 32 channels at 10 fps take about two of this laptop's eight threads on the server side." |
+| 4:15 | Swagger UI; `/api/events`. Terminal: `make test` (71 passed; this part can be cut in editing) | "REST API, event log and 71 automated tests." |
 | 4:40 | `docs/REPORT.pdf`, the benchmark chart | "Measurements, limits and the scaling plan are in the report." |
 
 Kill one decoder (camera 2):
@@ -45,8 +44,8 @@ PID=$(curl -s localhost:8000/api/cameras/2/status | python3 -c 'import json,sys;
 docker compose exec -T backend kill -KILL "$PID"
 ```
 
-32 channels: the 8 original cameras move to their 640 × 360 sub-streams (make-before-break, so
-the tiles keep playing); then cam10–cam32 are added (`demo` is the 9th camera):
+32 channels: the 8 original cameras move to their 640 × 360 sub-streams (each one restarts
+with the new URL); then cam10–cam32 are added (`demo` is the 9th camera):
 
 ```bash
 for n in 1 2 3 4 5 6 7 8; do

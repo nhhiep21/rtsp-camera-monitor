@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 278" width="760" height="278" font-family="Noto Sans, DejaVu Sans, sans-serif">
   <title>Architecture of the RTSP camera monitor</title>
-  <desc>Sample videos are published by rtsp-sim; the backend runs one ffmpeg process per camera, paces the JPEG images per viewer and sends them over WebSockets to the browser grid; state goes to PostgreSQL and incidents to a webhook.</desc>
+  <desc>Sample videos are published by rtsp-sim; the backend runs one ffmpeg process per camera, paces the JPEG images per viewer and sends them over WebSockets to the browser grid; state changes and events go to PostgreSQL.</desc>
   <defs>
     <marker id="img" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#2a78d6"/>
@@ -47,8 +47,8 @@
 
   <rect class="box" x="182" y="124" width="180" height="58" rx="5"/>
   <text class="head" x="192" y="142">StreamSupervisor</text>
-  <text class="sub" x="192" y="157">reconcile with the DB, takeover</text>
-  <text class="sub" x="192" y="170">of new settings, backoff, alerts</text>
+  <text class="sub" x="192" y="157">reconcile with the DB: start,</text>
+  <text class="sub" x="192" y="170">stop, restart on new settings</text>
 
   <rect class="box" x="382" y="124" width="180" height="58" rx="5"/>
   <text class="head" x="392" y="142">REST API · WebSockets</text>
@@ -62,8 +62,8 @@
 
   <rect class="box" x="382" y="200" width="180" height="58" rx="5"/>
   <text class="head" x="392" y="218">StatusWriter</text>
-  <text class="sub" x="392" y="233">queue: state changes, events,</text>
-  <text class="sub" x="392" y="246">incidents (never blocks a stream)</text>
+  <text class="sub" x="392" y="233">queue: state changes and</text>
+  <text class="sub" x="392" y="246">events (never blocks a stream)</text>
 
   <!-- consumers -->
   <rect class="box" x="604" y="40" width="148" height="66" rx="5"/>
@@ -77,10 +77,6 @@
   <text class="sub" x="614" y="157">cameras · camera_status</text>
   <text class="sub" x="614" y="170">· camera_events</text>
 
-  <rect class="box" x="604" y="200" width="148" height="58" rx="5"/>
-  <text class="head" x="614" y="218">Webhook receiver</text>
-  <text class="sub" x="614" y="233">incident opened /</text>
-  <text class="sub" x="614" y="246">resolved (JSON POST)</text>
 
   <!-- images (blue) -->
   <path class="image" d="M150,153 H166 V73 H180" marker-end="url(#img)"/>
@@ -96,7 +92,6 @@
   <text class="note" x="565" y="101">status</text>
   <path class="control" d="M562,153 H602" marker-end="url(#ctl)"/>
   <path class="control" d="M562,214 H584 V168 H602" marker-end="url(#ctl)"/>
-  <path class="control" d="M562,237 H602" marker-end="url(#ctl)"/>
 
   <!-- legend -->
   <path class="image" d="M12,224 H40"/>
