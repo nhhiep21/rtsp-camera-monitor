@@ -547,3 +547,27 @@ levels the AI offered, I chose "simplify the core".
 
 **Changed / decided:** Simplicity over the two refinements of the bonus points: a pause of 2–3 s
 when settings change, and alerts in the web UI instead of a webhook.
+
+---
+
+## #12 — 2026-12-02 — Final steps: plain-language retrospective, commit, the .zip
+
+**Prompt (Vietnamese, summarized):** do the steps that were left for me, and write simply.
+
+**What the AI did:**
+- Rewrote `docs/AI_RETROSPECTIVE.md` in plain English (489 words), from the facts in this log,
+  and added the simplification of #11. The wording is the AI's, at my request.
+- Committed the work and built the submission with `git archive` from that commit.
+- Unzipped it into an empty folder and ran `docs/RUNBOOK.md` from there, as a reviewer would.
+
+**Agent checks:**
+- The .zip: 1.6 MB, 89 files; no sample video, no `.env`, no `.git`, no personal notes;
+  `videos/` holds only its README.
+- From the unzipped copy, with an empty database: every runbook command ran, in 4 min 56 s;
+  `make test` 71 passed; `ruff check` clean; every state as in the runbook tables.
+- AI log #11 checked against the session record: its "My review" and "Changed / decided" lines
+  match what I asked and chose.
+
+**My review:** Asked the AI to finish the remaining steps, in simple words.
+
+**Changed / decided:** The retrospective in plain English.
