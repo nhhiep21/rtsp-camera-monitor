@@ -119,7 +119,7 @@ async def test_a_viewer_moves_at_once_when_its_worker_stops():
     old._publish(JPEG)
     new._publish(JPEG)
     await asyncio.sleep(0.1)
-    current["worker"] = new  # what a takeover does, before stopping the old worker
+    current["worker"] = new  # the camera already has its next worker when the old one stops
     switched_at = time.monotonic()
     await old.stop("replaced by new settings")
     await asyncio.sleep(0.3)

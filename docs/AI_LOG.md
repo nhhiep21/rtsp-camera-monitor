@@ -497,3 +497,53 @@ says "the stream is back".
 documents had the commands to test every camera state.
 
 **Changed / decided:** Wanted all 32 channels configurable straight from the install guide.
+
+---
+
+## #11 — 2026-12-02 — A simpler core: restart on new settings, incidents as events
+
+**Prompt (Vietnamese, summarized):** remove what is unnecessary or complex, so that the codebase
+stays close to the assignment and simple, while it still runs and stays correct. Of the three
+levels the AI offered, I chose "simplify the core".
+
+**What the AI did:**
+- Mapped the code to the B1 requirements. Every part served a requirement or a bonus point; the
+  two most complex parts served only the two bonus points, and both can be met more simply.
+- New settings: replaced make-before-break with a restart. A new URL, size or fps now stops the
+  camera's ffmpeg and starts a new one; the reconnect count is kept, the viewers stay connected
+  and move to the new stream. The supervisor lost its pending workers, takeovers and the
+  `CONFIG_APPLIED` event (261 → 171 lines). The two bugs of #10 were in this code.
+- Incidents: removed the 10 s incident layer, the webhook and its receiver (`alerts.py`,
+  `alert_sink.py`). Each drop was already an event in PostgreSQL (`STREAM_DOWN`,
+  `CONNECT_FAILED`, with the reason) and a toast in the web UI, which meets "send an alert or
+  save the event".
+- Tests: removed the 3 alert tests and the 5 make-before-break tests, added one for the restart
+  (a viewer follows it, the reconnect count is kept): 78 → 71. Updated `chaos.py` (the
+  `reconfig` scenario now measures the restart), `soak.py`, `analyze_soak.py`, the architecture
+  diagram, README, report, runbook and demo script. In all, 452 lines fewer in code, tests and
+  scripts.
+
+**Agent checks:**
+- `pytest`: 71 passed, twice in a row; `ruff check`: clean.
+- Live stack, camera 2, fps changed four times with one viewer: longest gap between two images
+  1.5–3.2 s; `STREAM_STOPPED` "new settings", then `STREAM_UP` 1.3–3.0 s later.
+- `make chaos` with 8 cameras on a fresh copy: detection 0.2–5.3 s, median recovery 2.0–3.7 s,
+  new settings streaming again after 2.3 and 2.7 s (`docs/results/chaos.md`).
+- `docs/RUNBOOK.md` top to bottom on a fresh copy with an empty database, in 4 min 55 s: every
+  command ran; `make test` 71 passed; a new URL or new fps and size gave `STREAM_STOPPED`
+  "new settings" and `STREAM_UP` about 1 s later; the result tables were updated from it.
+- A 33-minute soak with the new code, 32 cameras, one viewer each: no unplanned `STREAM_DOWN` or
+  `CONNECT_FAILED`; 3 fps changes streaming again after 1.9–2.1 s; container memory 1512–1540 MiB
+  (`docs/results/soak.md`). It replaces the 29-minute run of the old code in the report.
+- Report PDF rebuilt: still 2 pages.
+
+**Problems found and how they were fixed:**
+1. The first `make chaos` run counted 9 cameras in one scenario while 8 were registered; most
+   likely a camera was added from outside during the run (the test stack answered on
+   localhost:8000), but the stack was gone before it could be checked. The run was repeated, with
+   the camera list printed at the end: 8 cameras throughout.
+
+**My review:** Asked for this simplification and chose its scope among the three options.
+
+**Changed / decided:** Simplicity over the two refinements of the bonus points: a pause of 2–3 s
+when settings change, and alerts in the web UI instead of a webhook.

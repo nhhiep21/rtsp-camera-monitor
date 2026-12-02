@@ -36,7 +36,7 @@ holds the configuration, the last state of each stream and an append-only event 
 | Backoff with full jitter, 1 s doubling to 10 s, reset after 10 s connected | no reconnect storm; values tuned by fault injection (a 30 s cap gave a 12 s median recovery) | fixed retry interval |
 | Encode once, pace per viewer: images sent as soon as ffmpeg outputs them, slower viewers skip, newest image wins | a viewer costs bandwidth, not decoding; nothing queues; latency 2–4 ms (a per-viewer rhythm added 21–83 ms) | encoding per viewer |
 | One WebSocket per tile: 12-byte header + JPEG | MJPEG over HTTP/1.1 stalls past ~6 tiles (connections per host) | MJPEG `<img>` |
-| New settings make-before-break | a second ffmpeg takes over once it has an image: no dark stream | stop, then restart |
+| New settings restart that camera's ffmpeg | simple and predictable; its viewers stay connected and get the new stream 2–3 s later | make-before-break (a second ffmpeg takes over once it has an image): no pause, but more states to get right |
 | Desired state, observed state, event log; database writes on transitions only, queued | the database never slows a stream; live FPS and latency stay in memory | writes per frame |
 
 The camera's fps is the server's processing budget; a tile's fps is the viewer's bandwidth
@@ -62,19 +62,19 @@ decoding are not included.
 | 640 × 360, 0.8 Mbit/s | 32 | 9.9 | 2 / 4 ms | 5 % | 49 % | 34 % | 1313 MiB |
 
 CPU in % of one core, host CPU in % of all threads. Fault injection with 8 cameras (`make
-chaos`): a stopped RTSP server is detected in 0.4 s, a frozen one (TCP still open) in 5.2 s, a
-killed decoder in 0.2 s, a hung decoder in 5.3 s; recovery takes a median 2–4 s after the fix
-(9.4 s for a hung decoder, detection and kill included). New fps and size go live after
-2.6–2.9 s without interruption. A soak run with 32 channels (one viewer each, an fps change every
-10 minutes) was stopped early: over its 29 recorded minutes every camera stayed connected with no
-reconnect, and the container memory was flat (1318–1359 MiB) apart from one step to 1632–1652 MiB
-when two cameras were switched to 1920 × 1080 output (`docs/results/soak.csv`).
+chaos`): a stopped RTSP server is detected in 0.3 s, a frozen one (TCP still open) in 5.1 s, a
+killed decoder in 0.3 s, a hung decoder in 5.3 s; recovery takes a median 2–4 s after the fix
+(9.4 s for a hung decoder, detection and kill included). New fps and size restart the
+camera's ffmpeg: it streams again after 2.3–2.7 s. A 33-minute soak with 32 channels (one
+viewer each; an fps change every 10 minutes, one camera off for 20 s every 30): no unplanned
+drop, each fps change streaming again after 1.9–2.1 s, container memory 1512–1540 MiB
+(`docs/results/soak.md`); 33 minutes cannot rule out a slow leak, a 12-hour run would.
 
 ## 5. Operations and scaling
 
 **Stream drops.** Every failure becomes DISCONNECTED with a reason read from ffmpeg's output
 (`unreachable`, `timeout`, `rtsp_error: Server returned 400`); the reconnect loop never gives
-up; an incident (event and webhook) opens only after 10 s down, so short blips page no one.
+up; each drop is an event in PostgreSQL with its reason, and an alert in the web UI.
 **Decoder hangs** are caught by the same deadline and killed with SIGKILL; each decoder is its
 own process, so a hang never blocks the other cameras or the API. **Memory growth** is bounded
 by design: one newest-image slot per camera, viewers skip instead of buffering, the JPEG
@@ -102,7 +102,8 @@ for overview tiles.
 - Measured on a laptop with a browser and an IDE open; the CPU cost per 1080p channel rises
   with load (29 % at 4 channels, 41 % at 16).
 - RTSP passwords are masked in the API and the logs but stored in clear; no authentication.
-- New settings take 2.6–2.9 s (no interruption, not instant); no retention for the event log.
+- New settings restart the camera's ffmpeg, so its tile pauses for 2–3 s; no retention for the
+  event log; alerts reach the web UI only (no e-mail or webhook).
 
 <p class="appendix">Outside the two pages: README (setup, run, demo), docs/AI_LOG.md (AI usage),
 docs/AI_RETROSPECTIVE.md, docs/REFERENCES.md, raw results in docs/results/.</p>

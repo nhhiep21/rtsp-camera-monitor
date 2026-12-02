@@ -1,47 +1,44 @@
 # AI retrospective
 
-**How I used it.** Claude Code with Claude Opus 5.5 ran in my editor, with access to my terminal.
-I chose the assignment and the stack, agreed on a plan with it and
-approved each step. It wrote almost all of the code (about 2,000 lines of backend Python, 760 of
-browser code, 1,100 of tests and 800 of scripts), ran and measured it, and drafted the
-documents. AI_LOG.md records the main sessions and what was checked in each.
+**How I used it.** I used Claude Code with the Claude Opus 5.5 model in my editor, with access
+to my terminal. I chose the task (B1) and the stack (Python, Docker, PostgreSQL). We agreed on a
+plan, and I approved each step. The AI wrote almost all of the code (about 4,800 lines with
+tests and scripts), ran the tests and the measurements, and wrote the first drafts of the
+documents. AI_LOG.md lists the main sessions and their checks.
 
-**What worked.** Measuring before deciding worked best. Before any code was
-written, ffprobe found the 10.4 s keyframe interval of fall2.mp4, which set the 15 s first-image
-timeout. FFmpeg's real error messages, captured before the parser was written, became its test
-cases. The backoff limits came from three fault-injection runs, not from a guess.
-Speed was the other gain: the system ran end to end early, which left time to measure.
+**What worked.** Measuring first worked best. Before the code was written, we found that one
+sample video has a keyframe only every 10.4 s, so the first-image timeout became 15 s. Real
+FFmpeg error messages became test cases. The reconnect delays came from fault-injection runs,
+not from a guess. The AI was also fast, so there was time to measure and fix.
 
-**Where it was wrong.** It was wrong in the same confident tone as when it was right:
+**Where it was wrong.** It was often wrong, and it sounded just as sure as when it was right:
 
-- It claimed one decoder thread halves the CPU cost; on a live stream it was 61 % against 65 %
-  of a core.
-- It assumed error messages FFmpeg does not print, and missed that MediaMTX 1.21 starts a MoQ
-  server by default.
-- Its first pacing loop added 21–83 ms of latency per viewer.
+- It said one decoder thread halves the CPU cost. On a live stream it was 61 % against 65 %.
+- It guessed FFmpeg error messages that FFmpeg does not print.
+- Its first pacing code added 21–83 ms of latency.
 - Its first benchmark counted 16 forgotten background streams as API CPU.
-- Its soak script would have stopped changing settings after 5 hours.
-- The report draft said OpenCV has no read timeout; OpenCV's own source shows one since 4.6.
+- The report draft said OpenCV has no read timeout. OpenCV's own source shows one.
+- Test steps for every camera state found two bugs in the code that applied new settings.
 
-None came with a warning. Each was caught by a measurement that did not fit another one, by a
-test, or by checking a claim against its source.
+Each was found by a measurement that did not match another, by a test, or by checking a
+source.
 
-**What was verified, and what I checked myself.** Every number in the report comes from a
-command whose output is kept in the log or in docs/results/ and agrees with the other numbers;
-each bug fix has a regression test that fails on the old code. The AI ran most of these checks
-in my terminal. I checked the running system in my own browser, changing a camera's frame rate
-and output size from the Cameras dialog while it streamed; the event log shows each change
-applied without interruption. Before submitting, I had every deliverable checked against the
-assignment text. That check found the false OpenCV claim, which no test could have caught.
+**What was checked, and what I did myself.** Every number in the report comes from a command
+whose output is kept in docs/results/ or the log. Each bug fix has a test that fails on
+the old code. The AI ran most checks in my terminal. I changed camera settings in the web UI
+while the cameras were streaming and saw the changes apply. I asked for a check of every
+deliverable against the assignment; it found the false OpenCV claim. At the end I chose to make
+the core simpler: new settings now restart the camera's ffmpeg, and incidents are events with
+alerts in the web UI. The removed parts served only the bonus points; now I can explain
+every part.
 
 **What I would do differently.**
 
-- Build the benchmark harness together with the ingest worker, not near the end.
-- Ask for smaller changes, each with a test: the AI writes code faster than I can review it,
-  and I must be able to explain every line.
-- Run the 12-hour soak test to the end.
-- Check the company's rules before a cloud AI sees its material: the AI viewed screenshots with
+- Ask for smaller changes, each with a test. The AI writes code faster than I can review it.
+- Keep the design simple from the start.
+- Build the benchmark tools early, and run a 12-hour soak test.
+- Check the company's rules before a cloud AI sees its material: the AI saw screenshots with
   frames of the sample videos.
 
-**Overall.** The AI made this scope possible, but only with verification as a fixed step. The
-useful question was never "does the code look right?" but "what output proves it?".
+**Overall.** The AI made this scope possible in three days, but only because every claim was
+checked. The useful question was not "does the code look right?" but "what output proves it?".

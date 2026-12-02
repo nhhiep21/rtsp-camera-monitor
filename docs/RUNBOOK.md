@@ -3,7 +3,7 @@
 Every Docker command needed to build, start, stop and reset the stack, and every test case for
 the cameras, success and failure, with the result it gave. The whole runbook was run top to
 bottom, as written, from a fresh copy of the project with an empty database (Ubuntu 26.04,
-Docker 29.10.1, Compose v5.8.1); it takes about 6 minutes. The tables give what that run
+Docker 29.10.1, Compose v5.8.1); it takes about 5 minutes. The tables give what that run
 printed; times vary by a second or two between runs.
 
 Run the commands from the project folder, in one terminal unless a block says "second
@@ -15,7 +15,7 @@ terminal": later blocks reuse the variables and functions of earlier ones. The b
 | [1. Build, start, stop](#1-build-start-stop) | first start, stop and start again, restart, settings, rebuild, shells |
 | [2. Camera API](#2-camera-api) | A1–A8 success, E1–E14 rejected requests |
 | [3. Live images](#3-live-images) | W1–W5 WebSocket streams and status feed |
-| [4. Stream states and failures](#4-stream-states-and-failures) | S1–S16 every state, every kind of failure, recovery, alerts |
+| [4. Stream states and failures](#4-stream-states-and-failures) | S1–S16 every state, every kind of failure, recovery |
 | [5. Web UI](#5-web-ui) | U1–U6 checks by hand in the browser |
 | [6. Automated tests and tools](#6-automated-tests-and-tools) | pytest, ruff, fault injection, benchmark, soak |
 | [7. Remove everything](#7-remove-everything) | containers, database, image |
@@ -100,7 +100,7 @@ Make targets wrap the same commands: `make up`, `make up32`, `make seed N=8`, `m
 | A3, A4 | One camera; its stream status | 200; `connected`, about 10 images/s in, source H.264 1280 × 720 at 59.94 fps, the pid of its ffmpeg |
 | A5 | Latest image | 200 `image/jpeg`, 640 × 360, about 34 KB |
 | A6 | Rename, and back | 200 |
-| A7 | URL with a password | 200; the response shows `rtsp://viewer:***@rtsp-sim:8554/cam05`; `CONFIG_APPLIED` "new settings live after 1.6 s, without interruption" |
+| A7 | URL with a password | 200; the response shows `rtsp://viewer:***@rtsp-sim:8554/cam05`; the camera restarts with the new URL: `STREAM_STOPPED` "new settings", `STREAM_UP` 1 s later |
 | A8 | Events, all events, metrics | Newest first; 200; `{'connected': 5}`, five ffmpeg processes |
 | E1 | `http://` URL | 422 `must start with rtsp:// or rtsps://` |
 | E2 | No host: `rtsp:///cam06` | 422 `must include a host` |
@@ -249,45 +249,44 @@ EOF
 
 States: CONNECTING (until the first image), CONNECTED, DISCONNECTED (waiting before the next
 attempt: backoff from 1 s doubling to 10 s, with jitter), RECONNECTING (an attempt), STOPPED
-(camera disabled or deleted, or the backend shutting down). A stream down for 10 s
-(`ALERT_AFTER_S`) opens an incident, and its recovery closes it.
+(camera disabled or deleted, new settings, or the backend shutting down). Every drop is an
+incident: a `STREAM_DOWN` or `CONNECT_FAILED` event with its reason, which the web UI also
+shows in its event list and as a toast.
 
 | ID | Case | States | Recorded |
 |---|---|---|---|
-| S1 | Camera disabled | CONNECTED → STOPPED | `STREAM_STOPPED` |
+| S1 | Camera disabled | CONNECTED → STOPPED | `STREAM_STOPPED` "camera disabled" |
 | S2 | Enabled again | CONNECTING (0.3 s after) → CONNECTED (by 3 s) | `STREAM_UP` |
-| S3 | Decoder crash: ffmpeg killed | DISCONNECTED at once → RECONNECTING → CONNECTED in 1–2 s; reconnects + 1 | `STREAM_DOWN` "ffmpeg killed by SIGKILL", `STREAM_UP` |
+| S3 | Decoder crash: ffmpeg killed | DISCONNECTED at once → RECONNECTING → CONNECTED in 2 s; reconnects + 1 | `STREAM_DOWN` "ffmpeg killed by SIGKILL", `STREAM_UP` |
 | S4 | Decoder hang: ffmpeg frozen | CONNECTED for 5 s (watchdog) → DISCONNECTED; SIGTERM ignored, SIGKILL 2 s later → CONNECTED about 8 s after the freeze | `STREAM_DOWN` "stalled: no image for 5 s" |
 | S5 | Unknown host | DISCONNECTED ⇄ RECONNECTING | `unreachable: Failed to resolve hostname no-such-host: Temporary failure in name resolution` |
 | S6 | Nothing listens on the port | DISCONNECTED ⇄ RECONNECTING | `unreachable: Connection refused` |
 | S7 | An address that does not answer | RECONNECTING, each attempt about 5 s (`RTSP_TIMEOUT_S`) | `timeout: Error opening input files: Connection timed out` |
 | S8 | A server that is not an RTSP server | DISCONNECTED ⇄ RECONNECTING | `invalid_data: Invalid data found when processing input` |
-| S9 | A path the RTSP server does not have | DISCONNECTED ⇄ RECONNECTING; 5 attempts in 13 s (backoff); snapshot 404 `no image yet: the stream is not up` | `CONNECT_FAILED` once; `INCIDENT_OPENED` "down for 10 s: rtsp_error: Server returned 400 Bad Request" |
-| S10 | The right URL back, with a PATCH | CONNECTED within 1 s | `INCIDENT_RESOLVED` "incident over after 14 s (stream back)", `CONFIG_APPLIED` "new settings live after 0.8 s, the stream is back" |
-| S11 | New fps and size while streaming; then a wrong path while streaming | CONNECTED throughout; with the wrong path, CONNECTED for 15 s, then DISCONNECTED | `CONFIG_APPLIED` "new settings live after 1.1 s, without interruption"; `CONFIG_APPLIED` (warning) "new settings applied, but no image within 15 s" |
-| S12 | RTSP server stopped, then started | All 5 DISCONNECTED within 3 s → all CONNECTED within 15 s of the start, cam03 last | `unreachable: Failed to resolve hostname rtsp-sim`; cam03, down 14–16 s in all, opens and closes an incident |
-| S13 | RTSP server frozen 16 s (TCP stays open) | All down after 5 s (watchdog); all back within 15 s of the unpause, cam03 last | `stalled: no image for 5 s`; 5 incidents opened and resolved, each POSTed to the webhook |
-| S14 | Backend restarted | STOPPED → CONNECTED within 5 s; reconnect counts kept | `STREAM_STOPPED` "backend shutting down", `STREAM_UP` |
-| S15 | Database stopped for 11 s | Streams keep running: still five ffmpeg processes, no state change | `/api/health` 503 "database unavailable: gaierror", `/api/cameras` 500; 200 again once the database is back |
+| S9 | A path the RTSP server does not have | DISCONNECTED ⇄ RECONNECTING: 4 attempts in the first 3 s, 6 in 13 s (backoff); snapshot 404 `no image yet: the stream is not up` | `CONNECT_FAILED` "rtsp_error: Server returned 400 Bad Request", once |
+| S10 | The right URL back | CONNECTED within 2 s | `STREAM_STOPPED` "new settings", `STREAM_UP` |
+| S11 | New fps and size while streaming | The camera's ffmpeg restarts: CONNECTING (0.5 s after) → CONNECTED within 2 s | `STREAM_STOPPED` "new settings", `STREAM_UP` |
+| S12 | RTSP server stopped, then started | All 5 DISCONNECTED at once → all CONNECTED 1–12 s after the start, cam03 last | `STREAM_DOWN` "end of stream (ffmpeg exited normally)"; retries fail with `unreachable: Failed to resolve hostname rtsp-sim`; then `STREAM_UP` |
+| S13 | RTSP server frozen 16 s (TCP stays open) | All down after 5 s (watchdog), RECONNECTING → all CONNECTED within 10 s of the unpause | `STREAM_DOWN` "stalled: no image for 5 s"; retries time out (`timeout: Failed reading RTSP data`); then `STREAM_UP` |
+| S14 | Backend restarted | STOPPED → CONNECTED within 4 s; reconnect counts kept | `STREAM_STOPPED` "backend shutting down", `STREAM_UP` |
+| S15 | Database stopped | Streams keep running: still five ffmpeg processes, no state change | `/api/health` 503 "database unavailable: gaierror", `/api/cameras` 500; 200 again once the database is back |
 | S16 | Camera deleted | STOPPED; the camera is gone (404) | `STREAM_STOPPED` "camera deleted", `CAMERA_DELETED`; its events are kept |
 
 Follow every state change, with its reason, in a second terminal (the command keeps following
-when the backend container is recreated):
+when the backend restarts):
 
 ```bash
 # second terminal
 docker compose logs -f --tail 0 backend | grep 'camera='
 ```
 
-Helpers for the test camera `lab` (cam05) of section 2. `point_to URL` disables the camera,
-then enables it on that URL, so that the URL applies at once: a PATCH of a running camera
-keeps the old stream until the new one has an image (S11).
+Helpers for the test camera `lab` (cam05) of section 2, and for all cameras:
 
 ```bash
 state() { curl -s $CAMS/$LAB/status | python3 -c 'import json,sys; s=json.load(sys.stdin); print(s["state"], "| failed attempts:", s["failed_attempts"], "| reconnects:", s["reconnect_count"], "| last error:", s["last_error"])'; }
 events() { curl -s "$CAMS/$LAB/events?limit=${1:-3}" | python3 -c 'import json,sys; [print(e["ts"][11:19], e["type"], "-", e["message"]) for e in json.load(sys.stdin)]'; }
 cam_patch() { curl -s -X PATCH $CAMS/$LAB -H "$CT" -d "$1" -o /dev/null -w 'HTTP %{http_code}\n'; }
-point_to() { cam_patch '{"enabled": false}'; sleep 1; cam_patch "{\"enabled\": true, \"rtsp_url\": \"$1\"}"; }
+states() { curl -s $CAMS | python3 -c 'import json,sys,collections; print(dict(collections.Counter(c["status"]["state"] for c in json.load(sys.stdin))))'; }
 ```
 
 One camera at a time; the other cameras keep streaming.
@@ -307,46 +306,35 @@ sleep 6; state; sleep 6; state; events 2
 ```
 
 A source that cannot be reached: the camera stays down and retries with backoff; the error is
-recorded once (`CONNECT_FAILED`), not at every attempt.
+recorded once (`CONNECT_FAILED`), not at every attempt. A new URL applies at once: the camera's
+ffmpeg restarts with it.
 
 ```bash
 # S5 to S8
-point_to rtsp://no-such-host:8554/cam05; sleep 3; state
-point_to rtsp://rtsp-sim:9999/cam05; sleep 3; state
-point_to rtsp://192.0.2.1:8554/cam05; sleep 8; state       # 192.0.2.1 is reserved for documentation
-point_to rtsp://backend:8000/cam05; sleep 3; state         # the backend's own HTTP port
+cam_patch '{"rtsp_url": "rtsp://no-such-host:8554/cam05"}'; sleep 3; state
+cam_patch '{"rtsp_url": "rtsp://rtsp-sim:9999/cam05"}'; sleep 3; state
+cam_patch '{"rtsp_url": "rtsp://192.0.2.1:8554/cam05"}'; sleep 8; state    # 192.0.2.1 is reserved for documentation
+cam_patch '{"rtsp_url": "rtsp://backend:8000/cam05"}'; sleep 3; state      # the backend's own HTTP port
 
-# S9, and 10 s later the incident
-point_to rtsp://rtsp-sim:8554/no-such-path; sleep 3; state
+# S9, and 10 s later: more attempts, still one CONNECT_FAILED
+cam_patch '{"rtsp_url": "rtsp://rtsp-sim:8554/no-such-path"}'; sleep 3; state
 curl -s $CAMS/$LAB/snapshot -w '\nHTTP %{http_code}\n'
-sleep 10; state; events 2
+sleep 10; state; events 3
 ```
 
 ```bash
 # S10
-cam_patch '{"rtsp_url": "rtsp://rtsp-sim:8554/cam05"}'; sleep 4; state; events 3
+cam_patch '{"rtsp_url": "rtsp://rtsp-sim:8554/cam05"}'; sleep 4; state; events 2
 
-# S11: new settings, back to the old ones, then a wrong path, then the right one
-cam_patch '{"fps": 5, "width": 960, "height": 540}'; sleep 1; state; sleep 4; events 1
-cam_patch '{"fps": 10, "width": 640, "height": 360}'; sleep 5
-cam_patch '{"rtsp_url": "rtsp://rtsp-sim:8554/no-such-path"}'; sleep 5; state; sleep 13; state; events 1
-cam_patch '{"rtsp_url": "rtsp://rtsp-sim:8554/cam05"}'; sleep 4; state
+# S11: new settings, then the old ones back
+cam_patch '{"fps": 5, "width": 960, "height": 540}'; sleep 0.5; state; sleep 4; state; events 2
+cam_patch '{"fps": 10, "width": 640, "height": 360}'; sleep 5; state
 ```
 
-Every camera at once. An alert receiver shows the incidents: start it in a second terminal,
-then give its address to the backend (this recreates the backend container). Expected in that
-terminal: one JSON line per incident opened and per incident resolved, with the camera and the
-reason.
+Every camera at once:
 
 ```bash
-# second terminal
-python3 scripts/alert_sink.py
-```
-
-```bash
-ALERT_WEBHOOK_URL=http://host.docker.internal:9099/alerts docker compose up -d --wait backend
-states() { curl -s $CAMS | python3 -c 'import json,sys,collections; print(dict(collections.Counter(c["status"]["state"] for c in json.load(sys.stdin))))'; }
-sleep 12; states
+sleep 5; states
 
 # S12
 docker compose stop rtsp-sim; sleep 3; states; state
@@ -358,9 +346,10 @@ docker compose unpause rtsp-sim; sleep 20; states; events 2
 ```
 
 ```bash
-# S14 (this also removes the webhook address)
+# S14
 state
-docker compose up -d --wait backend
+docker compose restart backend
+until curl -sf localhost:8000/api/health > /dev/null; do sleep 1; done
 sleep 12; states; state; events 2
 
 # S15
@@ -393,8 +382,8 @@ Open <http://localhost:8000> and check by hand:
 
 ## 6. Automated tests and tools
 
-Expected: `78 passed` in about 40 s, `All checks passed!`, and the crash scenario detected in
-0.1–0.3 s and recovered in about 2 s.
+Expected: `71 passed` in about 25 s, `All checks passed!`, and the crash scenario detected in
+0.1–0.3 s and recovered in 2–3 s.
 
 ```bash
 make test        # docker compose exec backend pytest
