@@ -15,7 +15,7 @@ and what was changed or decided. "Agent checks" are commands the AI ran in my te
 
 ## #1 — 2026-11-30 — Task analysis and plan
 
-**Prompt (Vietnamese, summarized):** the full B1/B2 assignment text; I choose B1 with Python,
+**Prompt:** the full B1/B2 assignment text; I choose B1 with Python,
 Docker and PostgreSQL; make a detailed plan so that it is finished, runs and meets the
 requirements.
 
@@ -95,7 +95,7 @@ run in Docker on this machine.
 
 ## #3 — 2026-11-30 — Docker check of the scaffold; stream ingest and health monitoring
 
-**Prompt (Vietnamese, summarized):** check the Docker stack, then continue with the next phase
+**Prompt:** check the Docker stack, then continue with the next phase
 (stream ingest).
 
 **What the AI did:**
@@ -156,7 +156,7 @@ rather than for CPU.
 
 ## #4 — 2026-11-30 — WebSocket streaming and the web grid
 
-**Prompt (Vietnamese):** "OK" to the AI's offer to start the WebSocket streaming and the grid UI.
+**Prompt:** "OK" to the AI's offer to start the WebSocket streaming and the grid UI.
 
 **What the AI did:**
 - Wrote the web phase: `app/streaming/viewer.py` (per-viewer pacing),
@@ -210,7 +210,7 @@ measurements, before approving the next phase.
 
 ## #5 — 2026-11-30 — Live settings, alerts, 32 channels, benchmarks
 
-**Prompt (Vietnamese):** "OK" to the AI's offer to build the camera management screen, live
+**Prompt:** "OK" to the AI's offer to build the camera management screen, live
 reconfiguration, alerts/webhook, 32 channels and benchmarks.
 
 **What the AI did:**
@@ -269,7 +269,7 @@ interruption, 2.9–3.6 s after the request.
 
 ## #6 — 2026-11-30 — Report, chart, references, demo script
 
-**Prompt (Vietnamese):** "OK" to the AI's offer of the next steps: soak analysis, the English
+**Prompt:** "OK" to the AI's offer of the next steps: soak analysis, the English
 report (at most 2 pages) with charts, the AI retrospective and references, a demo video script,
 and a run from a fresh copy to check that the setup reproduces.
 
@@ -335,7 +335,7 @@ a .zip submission (done in #7).
 
 ## #7 — 2026-11-30 — Wording for a .zip submission; full screen per camera; soak stopped
 
-**Prompt (Vietnamese, summarized):** the project is handed in as a .zip, so the documents must
+**Prompt:** the project is handed in as a .zip, so the documents must
 not mention the original schedule or where the code is hosted; in the web UI, a pointer cursor on
 the layout, Cameras and fps controls, and a click that shows one camera in full; then stop the
 soak run and rebuild.
@@ -383,7 +383,7 @@ full-screen view per camera; stopped the soak run early to rebuild with the new 
 
 ## #8 — 2026-12-01 — Check of every deliverable against the assignment
 
-**Prompt (Vietnamese, summarized):** the list of deliverables and the four topics the report must
+**Prompt:** the list of deliverables and the four topics the report must
 cover, copied from the assignment: check that everything is there. Then "OK, fix it".
 
 **What the AI did:** compared each requirement with the repository and listed what was missing
@@ -421,14 +421,14 @@ row of this log, and rebuilt the PDF.
 
 ## #9 — 2026-12-01 — Final clean-up, and a run from a fresh copy
 
-**Prompt (Vietnamese, summarized):** write down the parts of these documents that were mine to
+**Prompt:** write down the parts of these documents that were mine to
 fill in, and remove what the submission does not need, while the code keeps running as before.
 
 **What the AI did:**
 - Wrote the "My review" and "Changed / decided" lines of #1–#8 from the record of the sessions:
   only what I did, saw or decided.
 - Finished `docs/AI_RETROSPECTIVE.md` from this log.
-- Removed what the submission does not need: the working plan in Vietnamese (kept outside the
+- Removed what the submission does not need: the working plan (kept outside the
   project) and an unused screenshot; the README now shows the 32-channel screenshot.
 
 **Agent checks** (a fresh copy of exactly the files to be submitted, with an empty database):
@@ -447,7 +447,7 @@ fill in, and remove what the submission does not need, while the code keeps runn
 
 ## #10 — 2026-12-01 — 32 cameras from the install guide; every camera state by hand
 
-**Prompt (Vietnamese, summarized):** can the install guide start 32 cameras at once? Then: do
+**Prompt:** can the install guide start 32 cameras at once? Then: do
 the documents have the commands to test every state of a camera?
 
 **What the AI did:**
@@ -502,7 +502,7 @@ documents had the commands to test every camera state.
 
 ## #11 — 2026-12-02 — A simpler core: restart on new settings, incidents as events
 
-**Prompt (Vietnamese, summarized):** remove what is unnecessary or complex, so that the codebase
+**Prompt:** remove what is unnecessary or complex, so that the codebase
 stays close to the assignment and simple, while it still runs and stays correct. Of the three
 levels the AI offered, I chose "simplify the core".
 
@@ -552,7 +552,7 @@ when settings change, and alerts in the web UI instead of a webhook.
 
 ## #12 — 2026-12-02 — Final steps: plain-language retrospective, commit, the .zip
 
-**Prompt (Vietnamese, summarized):** do the steps that were left for me, and write simply.
+**Prompt:** do the steps that were left for me, and write simply.
 
 **What the AI did:**
 - Rewrote `docs/AI_RETROSPECTIVE.md` in plain English (489 words), from the facts in this log,
